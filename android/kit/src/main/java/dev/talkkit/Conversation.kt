@@ -21,6 +21,7 @@ data class Progress(
     val spoken: Int = 0,
     val queued: Int = 0,
     val totalMs: Long? = null,
+    val ttsStep: String = "",
 ) {
     enum class State { IDLE, LISTENING, TRANSCRIBING, THINKING, SPEAKING }
 }
@@ -153,11 +154,22 @@ class Conversation(
 
     private suspend fun respond(text: String, ended: Long) = coroutineScope {
         val queue = Channel<String>(Channel.UNLIMITED)
-        val speaker = launch {
+        // Synthesis runs ahead of playback, so a slow voice leaves shorter gaps between sentences.
+        val ready = Channel<Speech>(2)
+        tts.onStep = { step -> scope.launch { update { copy(ttsStep = step) } } }
+        launch {
             for (piece in queue) {
                 val before = now()
                 val speech = tts.synthesize(piece)
-                if (progress.ttsMs == null) update { copy(ttsMs = now() - before, totalMs = now() - ended) }
+                if (progress.ttsMs == null) update { copy(ttsMs = now() - before) }
+                ready.send(speech)
+            }
+            ready.close()
+            update { copy(ttsStep = "") }
+        }
+        val speaker = launch {
+            for (speech in ready) {
+                if (progress.totalMs == null) update { copy(totalMs = now() - ended) }
                 update { copy(state = Progress.State.SPEAKING) }
                 player.play(speech)
                 update { copy(spoken = spoken + 1) }

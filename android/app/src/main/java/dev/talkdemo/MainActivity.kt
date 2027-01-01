@@ -2,12 +2,16 @@ package dev.talkdemo
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.view.View
 import android.view.WindowManager
 import android.widget.*
@@ -19,6 +23,10 @@ import kotlinx.coroutines.*
 
 private fun mb(bytes: Long) = "%.1f MB".format(Locale.ROOT, bytes / 1e6)
 private fun clock() = SystemClock.elapsedRealtime()
+private const val KOYORI = "koyori"
+private const val PICK_NEW = 2
+private const val PICK_MORE = 3
+
 private fun secs(ms: Long) = "%.1f초".format(Locale.ROOT, ms / 1000.0)
 
 class MainActivity : Activity() {
@@ -29,6 +37,13 @@ class MainActivity : Activity() {
     private var llm: LlmEngine? = null
     private var tts: TtsEngine? = null
     private var conversation: Conversation? = null
+    private val irodoriDir by lazy { File(dir, "irodori") }
+    private val presets by lazy { VoicePresets(File(filesDir, "voices")) }
+    private val choices by lazy { getSharedPreferences("choices", MODE_PRIVATE) }
+    /** "koyori" or a preset's id. */
+    private var voiceId = KOYORI
+    private var newName = ""
+    private var copying = false
 
     /** Finished lines, and the reply that is still streaming. */
     private val lines = mutableListOf<String>()
@@ -49,13 +64,26 @@ class MainActivity : Activity() {
         } else {
             "칩 $soc · NPU 모델은 ${Models.NPU_SOC}(Snapdragon 8 Gen 3)용입니다. 이 기기에서는 음성 인식이 동작하지 않을 수 있습니다."
         }
-        view<RadioGroup>(R.id.llm).setOnCheckedChangeListener { _, _ -> showPlan() }
+        val llmGroup = view<RadioGroup>(R.id.llm)
+        // What was chosen last time is chosen again.
+        choices.getString("llm", null)?.let { saved ->
+            (0 until llmGroup.childCount).map { llmGroup.getChildAt(it) }
+                .firstOrNull { resources.getResourceEntryName(it.id) == saved }?.let { llmGroup.check(it.id) }
+        }
+        llmGroup.setOnCheckedChangeListener { _, id ->
+            choices.edit().putString("llm", resources.getResourceEntryName(id)).apply()
+            showPlan()
+        }
+        voiceId = choices.getString("voice", KOYORI)!!
+        view<Button>(R.id.newVoice).setOnClickListener { askForPreset() }
+        view<Button>(R.id.addFiles).setOnClickListener { pick(PICK_MORE) }
+        view<Button>(R.id.deleteVoice).setOnClickListener { askToDelete() }
         view<Button>(R.id.load).setOnClickListener { if (downloading == null) start() else downloading?.interrupt() }
         view<Button>(R.id.wipe).setOnClickListener {
             dir.deleteRecursively()
             showPlan()
         }
-        showPlan()
+        showVoices()
     }
 
     private fun llmAsset(): Asset? = when (view<RadioGroup>(R.id.llm).checkedRadioButtonId) {
@@ -65,7 +93,124 @@ class MainActivity : Activity() {
         else -> null
     }
 
-    private fun assets() = listOfNotNull(Models.senseVoice, llmAsset())
+    /** Every file this choice needs, with the folder it goes into. */
+    private fun assets(): List<Pair<Asset, File>> =
+        listOfNotNull(Models.senseVoice, llmAsset()).map { it to dir } +
+            if (presets.find(voiceId) == null) emptyList() else Models.irodori.map { it to irodoriDir }
+
+    // ---- voice presets ---------------------------------------------------------
+
+    private fun choose(id: String) {
+        voiceId = id
+        choices.edit().putString("voice", id).apply()
+    }
+
+    private fun showVoices() {
+        val group = view<RadioGroup>(R.id.voices)
+        group.setOnCheckedChangeListener(null)
+        group.removeAllViews()
+        val list = presets.list()
+        if (list.none { it.id == voiceId }) choose(KOYORI)
+        val entries = listOf(KOYORI to "Koyori-TTS Nano (내장, 빠름)") +
+            list.map { it.id to "${it.name} — 프리셋, 파일 ${it.files.size}개 (Irodori)" }
+        for ((id, label) in entries) {
+            val button = RadioButton(this)
+            button.id = View.generateViewId()
+            button.tag = id
+            button.text = label
+            group.addView(button)
+            if (id == voiceId) group.check(button.id)
+        }
+        group.setOnCheckedChangeListener { _, checked ->
+            choose(group.findViewById<View>(checked).tag as String)
+            showPreset()
+        }
+        showPreset()
+    }
+
+    private fun showPreset() {
+        val preset = presets.find(voiceId)
+        view<View>(R.id.presetActions).visibility = if (preset == null) View.GONE else View.VISIBLE
+        text(R.id.voiceInfo).text = preset?.let { p ->
+            p.files.joinToString("\n") { "  ${it.name.substringAfter('-')}  ${mb(it.length())}" } +
+                if (p.voice.exists()) "\n  분석해 둔 목소리를 씁니다." else "\n  처음 불러올 때 한 번 분석합니다."
+        } ?: ""
+        showPlan()
+    }
+
+    private fun askForPreset() {
+        val name = EditText(this).apply { hint = "프리셋 이름 (비우면 첫 파일 이름)" }
+        val consent = CheckBox(this).apply { text = "내 목소리이거나, 본인에게 허락받은 목소리입니다" }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(name)
+            addView(consent)
+        }
+        val dialog = AlertDialog.Builder(this).setTitle("새 목소리 프리셋").setView(box)
+            .setPositiveButton("녹음 파일 고르기") { _, _ ->
+                newName = name.text.toString()
+                pick(PICK_NEW)
+            }
+            .setNegativeButton("취소", null).show()
+        val go = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        go.isEnabled = false
+        consent.setOnCheckedChangeListener { _, on -> go.isEnabled = on }
+    }
+
+    private fun pick(request: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(intent, request)
+    }
+
+    private fun askToDelete() {
+        val preset = presets.find(voiceId) ?: return
+        AlertDialog.Builder(this).setMessage("\"${preset.name}\" 프리셋과 그 안의 파일 ${preset.files.size}개를 지울까요?")
+            .setPositiveButton("삭제") { _, _ ->
+                presets.delete(preset)
+                showVoices()
+            }
+            .setNegativeButton("취소", null).show()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (result != RESULT_OK || data == null) return
+        val uris = data.clipData?.let { clip -> (0 until clip.itemCount).map { clip.getItemAt(it).uri } }
+            ?: listOfNotNull(data.data)
+        if (uris.isEmpty()) return
+        val adding = presets.find(voiceId).takeIf { request == PICK_MORE }
+        copying = true
+        lock(true)
+        view<Button>(R.id.load).isEnabled = false
+        scope.launch {
+            try {
+                val made = withContext(Dispatchers.IO) {
+                    val recordings = uris.mapIndexed { i, uri ->
+                        fileName(uri) to {
+                            runOnUiThread { text(R.id.voiceInfo).text = "파일 ${i + 1}/${uris.size} 복사 중" }
+                            checkNotNull(contentResolver.openInputStream(uri)) { "파일을 열 수 없습니다." }
+                        }
+                    }
+                    if (adding == null) presets.create(newName, recordings) else adding.also { presets.add(it, recordings) }
+                }
+                choose(made.id)
+            } catch (e: Exception) {
+                this@MainActivity.text(R.id.error).text = e.message ?: e.toString()
+            } finally {
+                copying = false
+                lock(false)
+                view<Button>(R.id.load).isEnabled = true
+                showVoices()
+            }
+        }
+    }
+
+    private fun fileName(uri: Uri): String =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: uri.lastPathSegment ?: "audio"
 
     private fun showPlan() {
         rows.clear()
@@ -78,9 +223,13 @@ class MainActivity : Activity() {
         llmAsset()?.let {
             rows[if (it != Models.lfmCpu) "대답 생성 (NPU)" else "대답 생성 (CPU)"] = "${mb(it.size)}  ${state(it)}"
         }
-        rows["음성 합성 (CPU)"] = "앱에 포함"
+        rows["음성 합성 (CPU)"] = if (presets.find(voiceId) == null) "앱에 포함" else {
+            val total = Models.irodori.sumOf { it.size }
+            val have = Models.irodori.sumOf { if (it.installed(irodoriDir)) it.size else it.partial(irodoriDir) }
+            "${mb(total)}  ${if (have == total) "저장됨" else "${mb(total - have)} 남음"}"
+        }
         drawRows()
-        val left = assets().filter { !it.installed(dir) }.sumOf { it.size - it.partial(dir) }
+        val left = assets().filter { (a, folder) -> !a.installed(folder) }.sumOf { (a, folder) -> a.size - a.partial(folder) }
         view<Button>(R.id.load).text = if (left > 0) "${mb(left)} 내려받고 시작" else "불러오기"
         view<ProgressBar>(R.id.bar).progress = 0
         text(R.id.bytes).text = "남은 저장 공간 ${mb(filesDir.usableSpace)}"
@@ -91,16 +240,19 @@ class MainActivity : Activity() {
     }
 
     private fun lock(on: Boolean) {
-        view<RadioGroup>(R.id.llm).let { g -> for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !on }
-        view<Button>(R.id.wipe).isEnabled = !on
+        for (id in listOf(R.id.llm, R.id.voices)) {
+            view<RadioGroup>(id).let { g -> for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !on }
+        }
+        for (id in listOf(R.id.wipe, R.id.newVoice, R.id.addFiles, R.id.deleteVoice)) view<Button>(id).isEnabled = !on
     }
 
     private fun start() {
         text(R.id.error).text = ""
         val wanted = assets()
-        val missing = wanted.filter { !it.installed(dir) }
+        val missing = wanted.filter { (a, folder) -> !a.installed(folder) }
         // Room for what is still to come, plus unpacking the speech model.
-        val need = missing.sumOf { it.size - it.partial(dir) } + if (Models.senseVoice in missing) 300_000_000L else 0L
+        val need = missing.sumOf { (a, folder) -> a.size - a.partial(folder) } +
+            if (missing.any { it.first == Models.senseVoice }) 300_000_000L else 0L
         if (need > filesDir.usableSpace) {
             text(R.id.error).text = "저장 공간이 부족합니다. ${mb(need)} 필요, ${mb(filesDir.usableSpace)} 남음."
             return
@@ -109,16 +261,17 @@ class MainActivity : Activity() {
         lock(true)
         view<Button>(R.id.load).text = "취소"
         val bar = view<ProgressBar>(R.id.bar)
-        val total = missing.sumOf { it.size }.coerceAtLeast(1)
+        val total = missing.sumOf { it.first.size }.coerceAtLeast(1)
         downloading = thread(name = "download") {
             try {
                 var before = 0L
-                for ((i, asset) in missing.withIndex()) {
+                for ((i, wantedFile) in missing.withIndex()) {
+                    val (asset, folder) = wantedFile
                     var last = 0L
                     var mark = clock()
-                    var markBytes = asset.partial(dir)
+                    var markBytes = asset.partial(folder)
                     var speed = 0.0
-                    Downloader.fetch(asset, dir) { step, done, size ->
+                    Downloader.fetch(asset, folder) { step, done, size ->
                         val t = clock()
                         if (t - last < 200 && done < size) return@fetch
                         last = t
@@ -162,15 +315,17 @@ class MainActivity : Activity() {
                 val npu = it != Models.lfmCpu
                 (if (npu) "대답 생성 (NPU)" else "대답 생성 (CPU)") to LiteRtLlm(this@MainActivity, File(dir, it.name), npu)
             },
-            "음성 합성 (CPU)" to KoyoriTts(this@MainActivity),
+            "음성 합성 (CPU)" to (presets.find(voiceId)?.let { IrodoriTts(irodoriDir, it) } ?: KoyoriTts(this@MainActivity)),
         ).filterNotNull()
         try {
             for ((i, pair) in engines.withIndex()) {
                 val (name, engine) = pair
                 val began = clock()
+                var note = "초기화 중"
+                if (engine is TtsEngine) engine.onStep = { note = it }
                 val ticker = launch {
                     while (true) {
-                        rows[name] = "초기화 중 ${secs(clock() - began)}"
+                        rows[name] = "$note ${secs(clock() - began)}"
                         text(R.id.bytes).text = "초기화 ${i + 1}/${engines.size}: $name · ${secs(clock() - began)}"
                         view<ProgressBar>(R.id.bar).progress = i * 1000 / engines.size
                         drawRows()
@@ -222,7 +377,7 @@ class MainActivity : Activity() {
             "듣기       ${"%.1f".format(Locale.ROOT, p.heardMs / 1000.0)}초 (최대 9초)",
             "받아쓰기   ${ms(p.sttMs)}",
             "대답 생성  첫 조각 ${ms(p.firstTokenMs)} · ${p.pieces}조각 · ${ms(p.llmMs)}",
-            "음성 합성  첫 문장 ${ms(p.ttsMs)}",
+            "음성 합성  첫 문장 ${ms(p.ttsMs)} ${p.ttsStep}",
             "재생       ${p.spoken}/${p.queued} 문장",
             "말끝→소리  ${ms(p.totalMs)}",
         ).joinToString("\n")
@@ -247,6 +402,9 @@ class MainActivity : Activity() {
         )
         conversation = c
         draw(Progress())
+        val switcher = view<Button>(R.id.voice)
+        switcher.visibility = if (tts is IrodoriTts) View.VISIBLE else View.GONE
+        switcher.setOnClickListener { askForVoice(c) }
         val mic = view<Button>(R.id.mic)
         fun label() { mic.text = if (c.listening) "듣기 끄기" else "듣기 켜기" }
         label()
@@ -279,6 +437,30 @@ class MainActivity : Activity() {
                 c.send(typed)
             }
         }
+    }
+
+    /** Changes to another preset without loading the models again. */
+    private fun askForVoice(c: Conversation) {
+        val list = presets.list()
+        AlertDialog.Builder(this).setTitle("목소리 프리셋").setItems(list.map { it.name }.toTypedArray()) { _, i ->
+            val engine = tts as? IrodoriTts ?: return@setItems
+            if (c.listening) c.stop() else c.interrupt()
+            view<Button>(R.id.mic).text = "듣기 켜기"
+            val buttons = listOf(R.id.mic, R.id.voice, R.id.send).map { view<Button>(it) }
+            buttons.forEach { it.isEnabled = false }
+            engine.onStep = { step -> runOnUiThread { text(R.id.talkError).text = step } }
+            scope.launch {
+                try {
+                    engine.use(list[i])
+                    choose(list[i].id)
+                    text(R.id.talkError).text = "\"${list[i].name}\" 목소리로 바꿨습니다."
+                } catch (e: Exception) {
+                    fail(e)
+                } finally {
+                    buttons.forEach { it.isEnabled = true }
+                }
+            }
+        }.show()
     }
 
     private fun fail(e: Throwable) {

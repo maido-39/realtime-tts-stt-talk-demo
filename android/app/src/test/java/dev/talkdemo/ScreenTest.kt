@@ -45,4 +45,38 @@ class ScreenTest {
         root.draw(Canvas(bitmap))
         File(path).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    @Test fun presetsAreListedWithBuiltInVoiceAndRememberedWithTheirDownload() {
+        ReflectionHelpers.setStaticField(android.os.Build::class.java, "SOC_MODEL", "SM8650")
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val presets = dev.talkkit.VoicePresets(File(app.filesDir, "voices"))
+        val preset = presets.create("", listOf("할머니.m4a" to { ByteArray(1_500_000).inputStream() }, "b.wav" to { ByteArray(500_000).inputStream() }))
+        assertEquals("할머니", preset.name)
+        app.getSharedPreferences("choices", 0).edit().putString("voice", preset.id).commit()
+
+        val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val voices = activity.findViewById<android.widget.RadioGroup>(R.id.voices)
+        assertEquals(2, voices.childCount)
+        val checked = voices.findViewById<RadioButton>(voices.checkedRadioButtonId)
+        assertTrue(checked.text.toString(), checked.text.startsWith("할머니 — 프리셋, 파일 2개"))
+        val info = activity.findViewById<TextView>(R.id.voiceInfo).text.toString()
+        assertTrue(info, info.contains("할머니.m4a  1.5 MB") && info.contains("처음 불러올 때"))
+        val total = 2721.7 + dev.talkkit.Models.irodori.sumOf { it.size } / 1e6
+        assertEquals("%.1f MB 내려받고 시작".format(total), activity.findViewById<Button>(R.id.load).text.toString())
+
+        System.getenv("SCREENSHOT2")?.let { path ->
+            val root = activity.window.decorView
+            root.jumpDrawablesToCurrentState()
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            root.draw(Canvas(bitmap))
+            File(path).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+
+        voices.check(voices.getChildAt(0).id)
+        assertEquals("2721.7 MB 내려받고 시작", activity.findViewById<Button>(R.id.load).text.toString())
+        presets.add(preset, listOf("c.wav" to { ByteArray(1).inputStream() }))
+        assertEquals(3, preset.files.size)
+        presets.delete(preset)
+        assertTrue(presets.list().isEmpty())
+    }
 }

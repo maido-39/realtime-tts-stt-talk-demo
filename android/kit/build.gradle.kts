@@ -17,5 +17,14 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert-npu-runtime-qualcomm:2.5.0")
     implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     implementation("org.apache.commons:commons-compress:1.28.0")
+    // The version that libsherpa-onnx-jni.so was built against; both use the one libonnxruntime.so.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
+    // Unit tests run the same engine code on the PC.
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.17.1")
+    testImplementation("org.json:json:20250517")
     testImplementation("junit:junit:4.13.2")
 }
+configurations.matching { it.name.contains("UnitTest") }.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+}
+tasks.withType<Test>().configureEach { testLogging { showStandardStreams = true } }

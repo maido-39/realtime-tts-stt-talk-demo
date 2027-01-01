@@ -16,7 +16,7 @@
 - LFM2.5는 LiteRT-LM 0.19.0 이상이 필요합니다(PC에서 0.21.0으로 대답 확인).
 - LFM2.5-1.2B-JP는 공식 NPU 빌드가 SM8850용뿐이라 NPU로 돌릴 수 없습니다.
 - 한국어·일본어·영어·중국어를 자동으로 가려 인식합니다. 대답은 일본어 음성입니다.
-- TTS는 NPU용 일본어 빌드를 찾지 못해 CPU입니다. 레퍼런스 목소리(Irodori)는 이 앱에 없습니다.
+- TTS는 NPU용 일본어 빌드를 찾지 못해 CPU입니다. 
 - 말하는 동안과 대답하는 동안에는 마이크를 무시합니다(끼어들기는 "끊기" 버튼).
 - 한 번에 알아듣는 길이는 최대 9초입니다. 대화는 8턴마다 새로 시작합니다.
 
@@ -45,3 +45,15 @@ APK를 휴대폰으로 옮겨 열고 "출처를 알 수 없는 앱" 설치를 �
 sherpa-onnx Apache-2.0 · SenseVoice는 [FunASR 모델 라이선스](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) ·
 LiteRT-LM Apache-2.0 · Qualcomm QNN 런타임은 Qualcomm 라이선스 · Gemma 4 Apache-2.0 · LFM Open License v1.0 ·
 Koyori 이용 조건은 `public/vendor/koyori/licenses.html`.
+
+## 목소리 프리셋 (Irodori)
+
+한 사람의 녹음 파일 여러 개를 골라 이름을 붙이면 프리셋으로 저장됩니다. 처음 불러올 때 한 번 분석해 두고
+(파일 순서대로 이어 붙여 앞의 30초, 공식 구현과 같은 방식), 다음부터는 마지막에 고른 프리셋이 자동으로 선택됩니다.
+목록에는 내장 Koyori와 프리셋이 함께 나옵니다.
+
+- 모델 1.53 GB를 추가로 받습니다: [int8 포트](https://huggingface.co/Ryoppi/Irodori-TTS-v4.1-Small-MF-ONNX-int8)와
+  [레퍼런스 인코더](https://huggingface.co/ryusei-46/Irodori-TTS-v4.1-ONNX-WebGPU). 실행은 CPU(ONNX Runtime 1.17.1)입니다.
+- 본인 목소리이거나 허락받은 목소리만 사용하세요.
+- 앱 안에서의 **학습**(chibi-tts `add-voice` 같은)은 없습니다. 프리셋은 학습 없이 레퍼런스를 따라 하는 방식입니다.
+- PC에서 실제 모델로 확인: `IRODORI_DIR=… IRODORI_REFS=a.wav:b.wav IRODORI_OUT=… gradle :kit:testDebugUnitTest`

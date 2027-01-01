@@ -5,8 +5,9 @@
 
     <application
         android:allowBackup="false"
+        android:largeHeap="true"
         android:icon="@android:drawable/ic_btn_speak_now"
-        android:label="일본어 음성대화"
+        android:label="음성대화"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <!-- Lets the app reach the Hexagon DSP. -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />

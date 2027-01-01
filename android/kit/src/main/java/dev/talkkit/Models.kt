@@ -38,4 +38,23 @@ object Models {
         size = 1214513152,
         sha256 = "d9dd8077bb4777bcd28e9ddeb5e68828eb5b88b13d479aa45ecc3da5324f6a82",
     )
+
+    private const val IRODORI =
+        "https://huggingface.co/Ryoppi/Irodori-TTS-v4.1-Small-MF-ONNX-int8/resolve/c4c1c3731c59b46bf76ea4d33f2e05fcc37c3c52/"
+    private const val IRODORI_EXTRA =
+        "https://huggingface.co/ryusei-46/Irodori-TTS-v4.1-ONNX-WebGPU/resolve/8259696dc5e4a408b4aed2e9f8e08f69d2e7af33/"
+
+    /** Irodori-TTS v4.1 Small-MF (MIT), for voice presets. Kept in their own folder. */
+    val irodori = listOf(
+        Asset("text_encoder_int8.onnx", IRODORI + "text_encoder_int8.onnx", 555363395, "1d1802b7ac4abbb8fac46a5086dab934f309020ec7cc6cf360099915943f6528"),
+        Asset("duration.onnx", IRODORI + "duration.onnx", 87172678, "b807f0e9a3e86bce4fd4324db6da2ded1627f6af3ed155b918e249f2fde50809"),
+        Asset("context_kv.onnx", IRODORI + "context_kv.onnx", 220370315, "e2a0851dab34612e1676a81316b6bc0de0ded6de27c78b8a740d6338c229adb3"),
+        Asset("dit_step_int8.onnx", IRODORI + "dit_step_int8.onnx", 319814013, "b1364a5fa2012ce6556f251533772c854059bee44bdb14e2500a0d5771e0fb9b"),
+        Asset("fast_decoder_24k.onnx", IRODORI + "fast_decoder_24k.onnx", 43714283, "19c6a76cdd82609d01db3b4cad61096c96bc39a7cd452c3608aa73539ff941f2"),
+        Asset("speaker_encoder.onnx", IRODORI + "speaker_encoder.onnx", 242880837, "ecfa3a47f0a5bde19a4fcdca46d27fe51da97fbf68897476dca313017931945f"),
+        Asset("tokenizer.json", IRODORI + "tokenizer/tokenizer.json", 6718495, "6a0734cf21c802169defaffe719bc2ef12bb9d0be37e54b61ed27aa89394723d"),
+        Asset("dac_encoder.onnx", IRODORI_EXTRA + "shared/dac_encoder.onnx", 940694, "f13182fd56b22703a82dd539346f03eecea6807ff63e6ddc7aa77db48d0d6895"),
+        Asset("dac_encoder.onnx.data", IRODORI_EXTRA + "shared/dac_encoder.onnx.data", 54697984, "1d055122fe858b3d6d0522f7380289c6d387577b48da089c662257d00f2bcba5"),
+        Asset("forced_splits.json", IRODORI_EXTRA + "tokenizer/forced_splits.json", 1800, "39752fa2f04027f5c28eea25e94cb634a83ead117a8b478c1850aa329e7aa779"),
+    )
 }

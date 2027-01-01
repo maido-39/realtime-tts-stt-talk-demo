@@ -21,6 +21,8 @@ class Speech(val samples: FloatArray, val sampleRate: Int)
 
 interface TtsEngine : AutoCloseable {
     val backend: String
+    /** Slow engines report what they are doing; may be called off the main thread. */
+    var onStep: (String) -> Unit
     suspend fun load()
     suspend fun synthesize(text: String): Speech
 }

@@ -19,6 +19,7 @@ import org.json.JSONObject
  */
 class KoyoriTts(private val context: Context) : TtsEngine {
     override val backend = "CPU (WASM)"
+    override var onStep: (String) -> Unit = {}
     private var view: WebView? = null
 
     @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
