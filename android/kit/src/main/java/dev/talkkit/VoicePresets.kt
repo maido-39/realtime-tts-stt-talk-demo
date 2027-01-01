@@ -53,7 +53,7 @@ class VoicePresets(private val root: File) {
         return saved.readLines().mapNotNull { line ->
             line.split(' ').mapNotNull(String::toDoubleOrNull).takeIf { it.size == 3 }
                 ?.let { Segment(Span(it[0], it[1]), it[2] != 0.0) }
-        }
+        }.ifEmpty { null } // a file saved by an earlier version is read as not cut
     }
 
     fun setSegments(preset: Preset, file: File, segments: List<Segment>) {
