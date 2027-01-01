@@ -5,7 +5,8 @@
 
 | 역할 | 모델 | 크기 | 실행 |
 |---|---|---|---|
-| STT | [chibi-asr-v2](https://github.com/simulacra-inc/chibi-asr-v2) | 29 MB | WASM SIMD |
+| STT (기본) | [SenseVoice-Small](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) int8 · 한국어·일본어·영어 | 240 MB | WASM |
+| STT (일본어 전용) | [chibi-asr-v2](https://github.com/simulacra-inc/chibi-asr-v2) · 말하는 중 표시 | 29 MB | WASM SIMD |
 | LLM (기본) | [LFM2.5-1.2B-JP-202606](https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-ONNX) | 744 MB | **WebGPU** |
 | LLM (가벼움) | LFM2.5-350M / chibi-llm | 255 MB / 71 MB | WebGPU / WASM |
 | TTS | [Koyori-TTS Nano](https://github.com/yossy79/Koyori-TTS-Nano) / chibi-tts | 1.6 MB / 10 MB | WASM |
@@ -118,6 +119,7 @@ Node 확인: `node test/irodori.e2e.mjs <모델 폴더> <레퍼런스.wav> <출�
 ## 라이선스
 
 - chibi-asr-v2, chibi-runtime: Apache-2.0
+- SenseVoice: [FunASR Model Open Source License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)
 - LFM2.5: [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-ONNX/blob/main/LICENSE) — 연 매출 1,000만 달러 이상 조직의 상업 이용은 허용되지 않습니다.
 - Irodori-TTS: 코드·모델 MIT. 타인의 목소리를 동의 없이 복제·사칭하거나 허위 정보를 만드는 사용은 금지됩니다.
 - Koyori-TTS Nano: 모델·음성은 Apache-2.0이 아닌 [별도 조건](public/vendor/koyori/licenses.html)(Koyori Model License 2.0 / Voice Terms 1.0)입니다.
