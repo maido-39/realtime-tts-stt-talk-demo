@@ -33,6 +33,7 @@ LLM은 WebGPU용 ONNX가 공식 제공됩니다. 안드로이드 네이티브는
 4. "모델 불러오기" → "대화 시작". 첫 다운로드는 와이파이를 권장합니다.
 
 화면 위에 `WebGPU, q4f16`이 보이면 GPU 가속이 켜진 것입니다.
+WebGPU가 없는 브라우저에서는 LFM2.5와 Irodori를 고를 수 없고, chibi-llm을 씁니다.
 
 ### PC에서 실행하고 cloudflared로 휴대폰에 연결
 

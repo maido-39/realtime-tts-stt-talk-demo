@@ -73,7 +73,9 @@ const ready = (async () => {
   ttsSelect.querySelector<HTMLOptionElement>('[value="irodori"]')!.disabled = !hasGpu && params.get("ep") !== "wasm";
   llmSelect.value = params.get("llm") ?? localStorage.getItem("talk:llm") ?? (hasGpu ? "lfm-1.2b" : "chibi");
   ttsSelect.value = params.get("tts") ?? localStorage.getItem("talk:tts") ?? "koyori";
-  if (!llmSelect.value) llmSelect.value = "chibi";
+  // The LFM2.5 models use operators that only exist on WebGPU, so without it they cannot even be opened.
+  for (const option of llmSelect.options) option.disabled = !hasGpu && option.value.startsWith("lfm");
+  if (!llmSelect.value || llmSelect.selectedOptions[0].disabled) llmSelect.value = "chibi";
   if (!ttsSelect.value || ttsSelect.selectedOptions[0].disabled) ttsSelect.value = "koyori";
   await makePlan();
 })();
@@ -100,10 +102,10 @@ async function makePlan() {
     plan.push({ title, engine, assets: engine.assets() });
   }
   const warning = $("warning");
-  warning.hidden = hasGpu || !llmSelect.value.startsWith("lfm");
+  warning.hidden = hasGpu;
   warning.textContent =
-    "이 브라우저는 WebGPU를 지원하지 않아 LFM2.5는 답 하나에 수십 초 이상 걸리거나 메모리 부족으로 멈출 수 있습니다. " +
-    "안드로이드라면 Chrome에서 열거나 chibi-llm을 고르세요.";
+    "이 브라우저는 WebGPU를 지원하지 않아 LFM2.5와 Irodori는 고를 수 없습니다. " +
+    "안드로이드라면 최신 Chrome에서 열어 주세요.";
 
   const rows = await Promise.all(plan.map(async ({ title, assets }) => {
     const total = assets.reduce((n, a) => n + a.size, 0);

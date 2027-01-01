@@ -18,7 +18,7 @@ export interface GpuInfo {
   dtype: "q4f16" | "q4";
 }
 
-/** q4f16 needs shader-f16; without WebGPU the model runs on the CPU (much slower). */
+/** q4f16 needs shader-f16. */
 export async function detectGpu(): Promise<GpuInfo> {
   const adapter = await (navigator as any).gpu?.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter) return { device: "wasm", dtype: "q4" };
@@ -57,6 +57,8 @@ export class TransformersLlm implements LlmEngine {
 
   async load(onStatus?: OnStatus) {
     const info = await this.detect();
+    // Quantized weights of these exports (GatherBlockQuantized) have no CPU implementation in ONNX Runtime Web.
+    if (info.device !== "webgpu") throw new Error("이 모델은 WebGPU가 필요합니다. 이 브라우저에는 없습니다.");
     const assets = this.assets();
     await download(assets);
     this.client = new WorkerClient(
