@@ -17,14 +17,7 @@ LLM은 WebGPU용 ONNX가 공식 제공됩니다. 안드로이드 네이티브는
 
 ## 휴대폰에서 실행 (Galaxy Z Fold 6 등)
 
-1. 저장소 **Settings → Pages → Source**를 **GitHub Actions**로 설정합니다(최초 1회).
-2. **Actions → Deploy to GitHub Pages**를 실행합니다(push할 때도 자동 실행).
-3. 휴대폰의 최신 Chrome에서 `https://maido-39.github.io/realtime-tts-stt-talk-demo/`를 엽니다.
-4. "모델 불러오기" → "대화 시작". 첫 다운로드는 와이파이를 권장합니다.
-
-화면 위에 `WebGPU, q4f16`이 보이면 GPU 가속이 켜진 것입니다.
-
-### PC에서 실행하고 cloudflared로 휴대폰에 연결
+PC에서 실행하고 cloudflared 임시 주소를 휴대폰의 최신 Chrome에서 엽니다.
 
 ```sh
 npm ci
@@ -33,6 +26,8 @@ cloudflared tunnel --url http://localhost:4173
 ```
 
 마이크는 HTTPS(또는 localhost)에서만 열리므로 `http://192.168.x.x` 주소로는 쓸 수 없습니다.
+"모델 불러오기" → "대화 시작" 순서입니다. 첫 다운로드는 와이파이를 권장합니다.
+화면 위에 `WebGPU, q4f16`이 보이면 GPU 가속이 켜진 것입니다.
 
 ## 지연을 줄이는 구조
 
