@@ -35,7 +35,7 @@ const STATES: Record<State, string> = {
 
 const params = new URLSearchParams(location.search);
 for (const [select, key] of [[llmSelect, "llm"], [ttsSelect, "tts"]] as const) {
-  const wanted = params.get(key) ?? localStorage.getItem(key);
+  const wanted = params.get(key) ?? localStorage.getItem(`talk:${key}`);
   if (wanted && [...select.options].some((o) => o.value === wanted)) select.value = wanted;
 }
 
@@ -76,8 +76,8 @@ loadButton.onclick = async () => {
   loadButton.disabled = llmSelect.disabled = ttsSelect.disabled = true;
   $("error").hidden = true;
   $("progress").hidden = false;
-  localStorage.setItem("llm", llmSelect.value);
-  localStorage.setItem("tts", ttsSelect.value);
+  localStorage.setItem("talk:llm", llmSelect.value);
+  localStorage.setItem("talk:tts", ttsSelect.value);
   await navigator.storage?.persist?.();
 
   const stt = new ChibiStt();
