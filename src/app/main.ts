@@ -1,5 +1,5 @@
 import {
-  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, KoyoriTts, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
+  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
   type Asset, type Engine, type LlmEngine, type State, type SttEngine, type Timings, type TtsEngine,
 } from "../kit/index.ts";
 
@@ -10,6 +10,7 @@ const input = (id: string) => $<HTMLInputElement>(id);
 const button = (id: string) => $<HTMLButtonElement>(id);
 const llmSelect = $<HTMLSelectElement>("llm");
 const ttsSelect = $<HTMLSelectElement>("tts");
+const sttSelect = $<HTMLSelectElement>("stt");
 const promptBox = $<HTMLTextAreaElement>("prompt");
 const log = $("log");
 
@@ -40,12 +41,14 @@ const LLMS: Record<string, () => LlmEngine | undefined> = {
   none: () => undefined,
 };
 const params = new URLSearchParams(location.search);
+const makeStt = (): SttEngine =>
+  sttSelect.value === "chibi" ? new ChibiStt() : new SenseVoiceStt({ ...ort, language: sttSelect.value === "sv-ko" ? "ko" : "auto" });
 const makeTts = (): TtsEngine =>
   // ?ep=wasm is for testing on machines without a GPU.
   ttsSelect.value === "irodori" ? new IrodoriTts({ ...ort, ep: params.get("ep") === "wasm" ? "wasm" : "webgpu" }) :
   ttsSelect.value === "chibi" ? new ChibiTts() : new KoyoriTts(asset("vendor/koyori/koyori-core.js"), __SIZES__.koyori);
 
-const ASSISTANT = "あなたは親しい話し相手です。日本語の話し言葉で、一文か二文で短く答えてください。記号、絵文字、箇条書きは使わないでください。";
+const ASSISTANT = "あなたは親しい話し相手です。相手が韓国語で話しても、必ず日本語の話し言葉で、一文か二文で短く答えてください。記号、絵文字、箇条書きは使わないでください。";
 const CHARACTER = "あなたは「こより」。明るくて聞き上手な女の子。タメ口で短く話す。";
 
 const mb = (bytes: number) => (bytes < 1e6 ? `${(bytes / 1e3).toFixed(0)} KB` : `${(bytes / 1e6).toFixed(bytes < 1e8 ? 1 : 0)} MB`);
@@ -72,6 +75,8 @@ const ready = (async () => {
   $("env").textContent = hasGpu ? `GPU 사용 가능 (WebGPU, ${gpu.dtype})` : "GPU 사용 불가 (WebGPU 없음) · CPU로 실행";
   ttsSelect.querySelector<HTMLOptionElement>('[value="irodori"]')!.disabled = !hasGpu && params.get("ep") !== "wasm";
   llmSelect.value = params.get("llm") ?? localStorage.getItem("talk:llm") ?? (hasGpu ? "lfm-1.2b" : "chibi");
+  sttSelect.value = params.get("stt") ?? localStorage.getItem("talk:stt") ?? "sv";
+  if (!sttSelect.value) sttSelect.value = "sv";
   ttsSelect.value = params.get("tts") ?? localStorage.getItem("talk:tts") ?? "koyori";
   // The LFM2.5 models use operators that only exist on WebGPU, so without it they cannot even be opened.
   for (const option of llmSelect.options) option.disabled = !hasGpu && option.value.startsWith("lfm");
@@ -91,7 +96,7 @@ input("ref").onchange = input("consent").onchange = checkReference;
 async function makePlan() {
   checkReference();
   const engines: [string, Engine | undefined][] = [
-    ["음성 인식", new ChibiStt()],
+    ["음성 인식", makeStt()],
     ["대답 생성", LLMS[llmSelect.value]()],
     ["음성 합성", makeTts()],
   ];
@@ -102,10 +107,13 @@ async function makePlan() {
     plan.push({ title, engine, assets: engine.assets() });
   }
   const warning = $("warning");
-  warning.hidden = hasGpu;
-  warning.textContent =
-    "이 브라우저는 WebGPU를 지원하지 않아 LFM2.5와 Irodori는 고를 수 없습니다. " +
-    "안드로이드라면 최신 Chrome에서 열어 주세요.";
+  const notes = [
+    !hasGpu && "이 브라우저는 WebGPU를 지원하지 않아 LFM2.5와 Irodori는 고를 수 없습니다. 안드로이드라면 최신 Chrome에서 열어 주세요.",
+    llmSelect.value === "chibi" && sttSelect.value !== "chibi" &&
+      "chibi-llm은 일본어 전용입니다. 한국어도 받아쓰기는 되지만 대답은 말뜻과 맞지 않습니다. 한국어로 대화하려면 LFM2.5(WebGPU 필요)를 고르세요.",
+  ].filter(Boolean);
+  warning.hidden = !notes.length;
+  warning.textContent = notes.join(" ");
 
   const rows = await Promise.all(plan.map(async ({ title, assets }) => {
     const total = assets.reduce((n, a) => n + a.size, 0);
@@ -130,7 +138,7 @@ async function showStorage() {
     : "저장 공간 정보를 알 수 없음";
 }
 
-llmSelect.onchange = ttsSelect.onchange = () => void makePlan().catch(showError);
+sttSelect.onchange = llmSelect.onchange = ttsSelect.onchange = () => void makePlan().catch(showError);
 button("wipe").onclick = async () => {
   button("wipe").disabled = true;
   $("stored").textContent = "삭제 중";
@@ -144,11 +152,12 @@ button("cancel").onclick = () => abort?.abort(new DOMException("취소했습니�
 
 button("load").onclick = async () => {
   await ready;
-  const lock = (on: boolean) => (button("load").disabled = button("wipe").disabled = llmSelect.disabled = ttsSelect.disabled = on);
+  const lock = (on: boolean) => (button("load").disabled = button("wipe").disabled = sttSelect.disabled = llmSelect.disabled = ttsSelect.disabled = on);
   lock(true);
   $("error").hidden = true;
   $("overall").hidden = false;
   button("cancel").hidden = false;
+  localStorage.setItem("talk:stt", sttSelect.value);
   localStorage.setItem("talk:llm", llmSelect.value);
   localStorage.setItem("talk:tts", ttsSelect.value);
   // Not awaited: Firefox shows a permission prompt and the promise waits for the answer.
@@ -267,6 +276,7 @@ async function copyText(text: string, button: HTMLButtonElement) {
 }
 
 function openTalk() {
+  for (const el of document.querySelectorAll<HTMLElement>(".chibionly")) el.hidden = sttSelect.value !== "chibi";
   const [stt, llm, tts] = [
     plan[0].engine as SttEngine,
     plan.find((s) => s.title === "대답 생성")?.engine as LlmEngine | undefined,
@@ -342,7 +352,7 @@ function openTalk() {
   button("filestop").onclick = () => fileAbort?.abort();
   button("filecopy").onclick = () => void copyText($<HTMLTextAreaElement>("transcript").value, button("filecopy"));
   button("copy").onclick = () => void copyText(JSON.stringify({
-    browser: navigator.userAgent, llm: llmSelect.value, tts: ttsSelect.value, running: $("env").textContent,
+    browser: navigator.userAgent, stt: sttSelect.value, llm: llmSelect.value, tts: ttsSelect.value, running: $("env").textContent,
     silenceMs: conversation.vad.silenceMs, turns, errors,
   }, null, 1), button("copy"));
 

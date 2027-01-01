@@ -1,6 +1,7 @@
 export * from "./core/types.ts";
 export { download, storedBytes, clearStored, type Asset, type DownloadProgress } from "./core/assets.ts";
 export { ChibiStt } from "./stt/chibi.ts";
+export { SenseVoiceStt, type SenseVoiceConfig } from "./stt/sensevoice/index.ts";
 export { transcribeFile, decodeMono16k, type FileProgress } from "./stt/file.ts";
 export { TransformersLlm, detectGpu } from "./llm/transformers.ts";
 export { ChibiLlm } from "./llm/chibi.ts";
