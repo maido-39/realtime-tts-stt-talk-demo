@@ -1,6 +1,7 @@
 // Speaks in the voice of a reference recording (Irodori-TTS v4.1 Small-MF, MIT). About 1.8 GB and WebGPU.
 // Only use a voice you have the right to use: the model's terms forbid cloning people without consent.
-import { applyKeep, MAX_REFERENCE_SECONDS, type Range } from "../../audio/trim.ts";
+import { keptParts, type VoiceFile } from "../../audio/voiceSets.ts";
+import { applyKeep, MAX_REFERENCE_SECONDS } from "../../audio/trim.ts";
 import { download, type Asset } from "../../core/assets.ts";
 import { WorkerClient } from "../../core/rpc.ts";
 import type { OnStatus, OnStep, Speech, TtsEngine } from "../../core/types.ts";
@@ -94,14 +95,14 @@ export class IrodoriTts implements TtsEngine {
    * The voice to speak in: one or more recordings of one speaker, 30 seconds in total are used.
    * Call after load, and again to change it.
    */
-  async setReference(files: { blob: Blob; keep?: Range[] }[], onStatus?: OnStatus): Promise<EncodedVoice> {
+  async setReference(files: VoiceFile[], onStatus?: OnStatus): Promise<EncodedVoice> {
     if (!this.client) throw new Error("TTS is not loaded");
     const recordings: Float32Array[] = [];
     let seconds = 0;
     for (const file of files) {
       if (seconds >= MAX_REFERENCE_SECONDS) break;
       onStatus?.(`파일 읽는 중 ${recordings.length + 1}/${files.length}`);
-      let audio = applyKeep(await decode48k(file.blob), 48000, file.keep);
+      let audio = applyKeep(await decode48k(file.blob), 48000, keptParts(file));
       audio = audio.slice(0, Math.max(0, Math.round((MAX_REFERENCE_SECONDS - seconds) * 48000)));
       seconds += audio.length / 48000;
       recordings.push(audio);

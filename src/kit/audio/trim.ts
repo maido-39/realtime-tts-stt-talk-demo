@@ -1,33 +1,14 @@
-// Cutting recordings without touching the files: a recording keeps a list of the parts to use, in seconds.
-// The text units come from speech recognition; each one owns the audio up to the next one, cut at a quiet point.
+// A recording is split at its pauses and the user switches the pieces on and off; the file is never changed.
+// The same rules as the Android app (Trim.kt).
 
 export type Range = [number, number];
-export interface Token { text: string; time: number }
-export interface Unit { start: number; end: number; text: string }
+/** One stretch of speech, and whether it is used for the voice. */
+export interface Segment { start: number; end: number; on: boolean }
 
 /** Reference audio beyond this is not used. */
 export const MAX_REFERENCE_SECONDS = 30;
 
-const MIN = 0.02;
-
-function merge(ranges: Range[]): Range[] {
-  const out: Range[] = [];
-  for (const [a, b] of [...ranges].sort((x, y) => x[0] - y[0])) {
-    const last = out.at(-1);
-    if (last && a <= last[1] + 1e-3) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out.filter(([a, b]) => b - a >= MIN);
-}
-
-export const addRange = (keep: Range[], a: number, b: number) => merge([...keep, [a, b]]);
-export const removeRange = (keep: Range[], a: number, b: number) =>
-  merge(keep.flatMap(([from, to]): Range[] => [[from, Math.min(to, a)], [Math.max(from, b), to]]));
-export const onlyRange = (keep: Range[], a: number, b: number) =>
-  merge(keep.map(([from, to]): Range => [Math.max(from, a), Math.min(to, b)]));
 export const keptSeconds = (keep: Range[]) => keep.reduce((n, [a, b]) => n + b - a, 0);
-/** How much of [a, b] is kept, 0 to 1. */
-export const keptShare = (keep: Range[], a: number, b: number) => keptSeconds(onlyRange(keep, a, b)) / Math.max(b - a, 1e-6);
 
 /** The kept parts joined, with 5 ms fades at the joins so that they do not click. */
 export function applyKeep(samples: Float32Array, rate: number, keep?: Range[]): Float32Array {
@@ -64,44 +45,44 @@ export function quietestAt(samples: Float32Array, rate: number, from: number, to
   return best;
 }
 
-const PUNCTUATION = /[。、．，.,!?！？…]$/;
-const PAUSE = 0.35;
-const LONGEST = 1.2;
+const PAUSE = 0.3;
+const PAD = 0.08;
+const SHORTEST = 0.25;
+const LONGEST = 8;
 
-/** Words (or, where the script has no spaces, short phrases) that together cover the whole recording. */
-export function textUnits(tokens: Token[], samples: Float32Array, rate: number): Unit[] {
-  const groups: Token[][] = [];
-  // A word marker recognised on its own belongs to the token after it.
-  let marked = false;
-  tokens = tokens.flatMap((t) => {
-    if (!t.text.replaceAll("▁", "")) return (marked = true), [];
-    const out = marked && !t.text.startsWith("▁") ? { ...t, text: "▁" + t.text } : t;
-    marked = false;
-    return [out];
+/** The stretches of speech in a recording, split at pauses of 0.3 s; none longer than 8 s. */
+export function speechSegments(samples: Float32Array, rate: number): Range[] {
+  const hop = Math.floor(rate / 50);
+  const levels = Array.from({ length: Math.floor(samples.length / hop) }, (_, f) => {
+    let sum = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) sum += samples[i] * samples[i];
+    return Math.sqrt(sum / hop);
   });
-  for (const [i, token] of tokens.entries()) {
-    const previous = tokens[i - 1];
-    const punctuation = PUNCTUATION.test(token.text) && token.text.length === 1;
-    const starts = !previous ||
-      (!punctuation && (token.text.startsWith("▁") || PUNCTUATION.test(previous.text) || token.time - previous.time >= PAUSE));
-    if (starts) groups.push([]);
-    groups.at(-1)!.push(token);
+  // Speech is what comes within 26 dB of the loud parts.
+  const loud = [...levels].sort((a, b) => a - b)[Math.floor((levels.length * 95) / 100)] ?? 0;
+  const threshold = Math.max(loud * 0.05, 0.002);
+  const runs: Range[] = [];
+  let start = -1;
+  for (let f = 0; f <= levels.length; f++) {
+    const speech = f < levels.length && levels[f] > threshold;
+    if (speech && start < 0) start = f;
+    if (!speech && start >= 0) {
+      const last = runs.at(-1);
+      if (last && start * 0.02 - last[1] < PAUSE) last[1] = f * 0.02;
+      else runs.push([start * 0.02, f * 0.02]);
+      start = -1;
+    }
   }
-  // Long runs (Japanese has no spaces) are split at their widest gap until each is short enough to pick.
-  const split = (group: Token[]): Token[][] => {
-    if (group.length < 4 || group.at(-1)!.time - group[0].time <= LONGEST) return [group];
-    let at = 2;
-    const score = (i: number) => group[i].time - group[i - 1].time - Math.abs(i - group.length / 2) * 1e-3;
-    for (let i = 3; i <= group.length - 2; i++) if (score(i) > score(at)) at = i;
-    return [...split(group.slice(0, at)), ...split(group.slice(at))];
+  const split = ([a, b]: Range): Range[] => {
+    if (b - a <= LONGEST) return [[a, b]];
+    const cut = quietestAt(samples, rate, a + 3, Math.min(a + LONGEST, b - 1));
+    return [[a, cut], ...split([cut, b])];
   };
-  const parts = groups.flatMap(split);
+  const long = runs.filter(([a, b]) => b - a >= SHORTEST).flatMap(split);
   const duration = samples.length / rate;
-  const cuts = parts.map((part, i) =>
-    i === 0 ? 0 : quietestAt(samples, rate, parts[i - 1].at(-1)!.time + 0.04, part[0].time + 0.04));
-  return parts.map((part, i) => ({
-    start: cuts[i],
-    end: cuts[i + 1] ?? duration,
-    text: part.map((t) => t.text).join("").replaceAll("▁", " ").trim(),
-  }));
+  // A little room on both sides, never into the neighbour.
+  return long.map(([a, b], i) => [
+    Math.max(a - PAD, i > 0 ? (long[i - 1][1] + a) / 2 : 0),
+    Math.min(b + PAD, i < long.length - 1 ? (b + long[i + 1][0]) / 2 : duration),
+  ]);
 }

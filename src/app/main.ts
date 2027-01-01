@@ -1,5 +1,5 @@
 import {
-  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, listVoiceSets, saveVoiceSet, updateVoiceSet, deleteVoiceSet, type VoiceSet, type EncodedVoice, decode48k, keptSeconds, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
+  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, listVoiceSets, saveVoiceSet, updateVoiceSet, deleteVoiceSet, type VoiceSet, type EncodedVoice, decode48k, keptSeconds, keptParts, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
   type Asset, type Engine, type LlmEngine, type State, type SttEngine, type Timings, type TtsEngine,
 } from "../kit/index.ts";
 import { drawMeter, Editor, keptTotal } from "./editor.ts";
@@ -130,7 +130,7 @@ function showFiles(set: VoiceSet | undefined) {
       edit.type = "button";
       edit.textContent = "자르기";
       edit.onclick = () => void editor.open(set!, i).catch(showError);
-      const length = f.duration === undefined ? "" : ` · ${keptSeconds(f.keep ?? [[0, f.duration]]).toFixed(1)}/${f.duration.toFixed(1)}초`;
+      const length = f.duration === undefined ? "" : ` · ${keptSeconds(keptParts(f) ?? [[0, f.duration]]).toFixed(1)}/${f.duration.toFixed(1)}초`;
       item.append(`${f.name} · ${mb(f.blob.size)}${length} `, edit);
       return item;
     }),
@@ -151,9 +151,9 @@ function showFiles(set: VoiceSet | undefined) {
 const editor = new Editor({
   stt: () => new SenseVoiceStt({ ...ort, language: "auto" }),
   async saved(set, index) {
-    const { keep, duration, units } = set.files[index];
+    const { segments, duration } = set.files[index];
     await updateVoiceSet(set.id, (stored) => {
-      Object.assign(stored.files[index], { keep, duration, units });
+      Object.assign(stored.files[index], { segments, duration });
       delete stored.voice; // analysed again from the kept parts at the next load
     });
     await showVoices(`preset:${set.id}`);

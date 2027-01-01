@@ -86,6 +86,21 @@ export class TextEncoderInput {
 
 // ---- duration --------------------------------------------------------------
 
+/**
+ * The most seconds that `text` plausibly needs: a kana counts 1, a kanji or a digit 2, a Latin letter 0.5,
+ * each 0.19 s, plus 0.3 s for every pause mark and 0.5 s of room. The model overestimates short lines and
+ * fills the extra time with made-up words (the original implementation does the same).
+ */
+export function longestSeconds(text: string): number {
+  let units = 0;
+  let pauses = 0;
+  for (const c of text) {
+    units += /[\p{Script=Han}\p{Nd}]/u.test(c) ? 2 : /[A-Za-z]/.test(c) ? 0.5 : /\p{L}/u.test(c) ? 1 : 0;
+    if ("、。,.!?…".includes(c)) pauses++;
+  }
+  return 0.5 + 0.19 * units + 0.3 * pauses;
+}
+
 const EMOJI = /⏩|⏱️|⏸️|🌬️|🍭|🎛️|🎭|🎵|🐢|🐱|👂|👃|👅|👌|👏|💋|💥|💦|💪|📄|📞|📢|📣|😆|😊|😌|😎|😏|😒|😖|😟|😠|😪|😭|😮‍💨|😮|😰|😱|😲|😴|🙄|🙏|🤐|🤔|🤢|🤧|🤭|🥤|🥱|🥴|🥵|🥹|🥺|🫣|🫶|📖/g;
 
 export function durationFeatures(text: string, tokens: number, hasSpeaker: boolean): Float32Array {
@@ -274,7 +289,8 @@ export async function synthesize(
     has_caption: tensor("bool", Uint8Array.of(0), [1]),
   });
   const perSecond = SAMPLE_RATE / HOP;
-  const frames = Math.round(Math.min(30 * perSecond, Math.max(0.5 * perSecond, Math.expm1(log_frames.data[0]))));
+  const longest = longestSeconds(text.normalized) * perSecond;
+  const frames = Math.round(Math.min(30 * perSecond, Math.max(0.5 * perSecond, Math.min(longest, Math.expm1(log_frames.data[0])))));
 
   let x = gaussian(frames * LATENT, random);
   for (let i = 0; i < STEPS; i++) {

@@ -32,20 +32,14 @@ test("VAD opens with pre-roll and ends after silence", () => {
   assert.equal(events.filter((e) => e.type === "end").length, 1);
 });
 
-test("cutting: ranges, joining and text units", async () => {
-  const { removeRange, addRange, onlyRange, keptSeconds, applyKeep, textUnits } = await import("../src/kit/audio/trim.ts");
-  assert.deepEqual(removeRange([[0, 10]], 2, 3), [[0, 2], [3, 10]]);
-  assert.deepEqual(addRange([[0, 2], [3, 10]], 2, 3), [[0, 10]]);
-  assert.deepEqual(onlyRange([[0, 2], [3, 10]], 1, 5), [[1, 2], [3, 5]]);
-  assert.equal(keptSeconds([[0, 2], [3, 10]]), 9);
+test("cutting: speech is split at pauses, used parts joined, short lines capped", async () => {
+  const { speechSegments, applyKeep } = await import("../src/kit/audio/trim.ts");
   const rate = 1000;
-  const audio = new Float32Array(3000).fill(0.5);
-  audio.fill(0, 900, 1000); // the pause between the two words
+  const audio = new Float32Array(16000);
+  for (const [a, b] of [[500, 1500], [1600, 2000], [3000, 4000], [5000, 15000]]) audio.fill(0.5, a, b);
+  const found = speechSegments(audio, rate);
+  assert.equal(found.length, 4, JSON.stringify(found));
+  assert.ok(Math.abs(found[0][0] - 0.42) < 0.03 && Math.abs(found[0][1] - 2.08) < 0.03);
+  assert.ok(found.every(([a, b]) => b - a <= 8.3));
   assert.equal(applyKeep(audio, rate, [[0, 1], [2, 3]]).length, 2000);
-  const units = textUnits([{ text: "▁안", time: 0.1 }, { text: "녕", time: 0.3 }, { text: "▁하", time: 1.2 }, { text: "세", time: 1.4 }, { text: ".", time: 1.6 }], audio, rate);
-  assert.deepEqual(units.map((u) => u.text), ["안녕", "하세."]);
-  assert.equal(units[0].start, 0);
-  assert.ok(units[0].end > 0.9 && units[0].end < 1.0, `cut in the pause, got ${units[0].end}`);
-  assert.equal(units[1].start, units[0].end);
-  assert.equal(units[1].end, 3);
 });

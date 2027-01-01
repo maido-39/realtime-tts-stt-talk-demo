@@ -1,15 +1,20 @@
-// Cuts one file of a voice preset: drag on the waveform, or switch text units off. The file is not changed;
-// only the list of parts to use is saved.
+// Chooses which pieces of one file of a voice preset are used. The file is split at its pauses; each piece
+// can be heard, switched off, and its ends moved with buttons that stay in place.
 import {
-  addRange, decode48k, download, keptSeconds, keptShare, MAX_REFERENCE_SECONDS, onlyRange, removeRange, storedBytes, textUnits,
-  applyKeep, type Range, type SenseVoiceStt, type VoiceSet,
+  applyKeep, decode48k, download, keptParts, keptSeconds, speechSegments, storedBytes,
+  type Segment, type SenseVoiceStt, type VoiceSet,
 } from "../kit/index.ts";
+import { MAX_REFERENCE_SECONDS } from "../kit/audio/trim.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const button = (id: string) => $<HTMLButtonElement>(id);
+const NUDGE = 0.1;
+const NONE = -2;
+const ALL = -1;
 
-/** Seconds of the whole preset that are kept; files not opened yet count with their full length. */
+/** Seconds of the whole preset that are used; files not looked at yet count with their full length. */
 export const keptTotal = (set: VoiceSet) =>
-  set.files.reduce((n, f) => n + keptSeconds(f.keep ?? [[0, f.duration ?? 0]]), 0);
+  set.files.reduce((n, f) => n + keptSeconds(keptParts(f) ?? [[0, f.duration ?? 0]]), 0);
 
 /** A 0-45 s scale with the proper range (10-30 s) marked, and what the total means. */
 export function drawMeter(box: HTMLElement, total: number) {
@@ -41,40 +46,25 @@ export class Editor {
   private index = 0;
   private audio: Float32Array = new Float32Array(0);
   private peaks: number[] = [];
-  private keep: Range[] = [];
-  private selection?: Range;
-  private playing?: { context: AudioContext; stop: () => void };
+  private segments: Segment[] = [];
+  private texts: string[] = [];
+  private selected = 0;
+  private context?: AudioContext;
+  private playing = NONE;
   private stt?: SenseVoiceStt;
   private options: Options;
   private opened = 0;
 
   constructor(options: Options) {
     this.options = options;
-    const canvas = $<HTMLCanvasElement>("wave");
-    const time = (e: PointerEvent) => {
-      const box = canvas.getBoundingClientRect();
-      return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * this.duration;
-    };
-    let from: number | undefined;
-    canvas.onpointerdown = (e) => {
-      canvas.setPointerCapture(e.pointerId);
-      from = time(e);
-      this.selection = undefined;
-      this.draw();
-    };
-    canvas.onpointermove = (e) => {
-      if (from === undefined) return;
-      const to = time(e);
-      this.selection = Math.abs(to - from) > 0.05 ? [Math.min(from, to), Math.max(from, to)] : undefined;
-      this.draw();
-    };
-    canvas.onpointerup = canvas.onpointercancel = () => (from = undefined);
-    $("edplay").onclick = () => this.play();
-    $("edkeep").onclick = () => this.selection && this.change(onlyRange(this.keep, ...this.selection));
-    $("edcut").onclick = () => this.selection && this.change(removeRange(this.keep, ...this.selection));
-    $("edall").onclick = () => this.change([[0, this.duration]]);
-    $("edsave").onclick = () => void this.save().catch(options.error);
-    $("edclose").onclick = () => this.close();
+    button("edsm").onclick = () => this.nudge(-NUDGE, 0);
+    button("edsp").onclick = () => this.nudge(NUDGE, 0);
+    button("edem").onclick = () => this.nudge(0, -NUDGE);
+    button("edep").onclick = () => this.nudge(0, NUDGE);
+    button("edone").onclick = () => this.play(this.selected);
+    button("edplay").onclick = () => this.play(ALL);
+    button("edsave").onclick = () => void this.save().catch(options.error);
+    button("edclose").onclick = () => this.close();
   }
 
   private get duration() {
@@ -88,16 +78,22 @@ export class Editor {
     this.set = set;
     this.setId = set.id;
     this.index = index;
+    this.audio = new Float32Array(0);
+    this.segments = [];
+    this.peaks = [];
     $("editor").hidden = false;
     $("edname").textContent = file.name;
     $("edstate").textContent = "파일 읽는 중";
-    $("units").replaceChildren();
-    $("edstt").hidden = true;
+    $("pieces").replaceChildren();
+    button("edstt").style.visibility = "hidden";
+    this.refresh();
     const audio = await decode48k(file.blob);
     if (mine !== this.opened) return;
     this.audio = audio;
     file.duration = this.duration;
-    this.keep = file.keep ?? [[0, this.duration]];
+    this.segments = file.segments?.map((s) => ({ ...s })) ?? speechSegments(audio, 48000).map(([start, end]) => ({ start, end, on: true }));
+    this.texts = this.segments.map(() => "");
+    this.selected = 0;
     const columns = 600;
     const size = Math.max(1, Math.floor(audio.length / columns));
     this.peaks = Array.from({ length: columns }, (_, c) => {
@@ -105,80 +101,94 @@ export class Editor {
       for (let i = c * size; i < Math.min(audio.length, (c + 1) * size); i++) peak = Math.max(peak, Math.abs(audio[i]));
       return peak;
     });
-    $("edstate").textContent = "";
-    this.draw();
-    $("editor").scrollIntoView({ block: "nearest" });
-    if (file.units) return this.showUnits();
-    // Recognise at once if the model is already here; otherwise ask before downloading it.
+    $("edstate").textContent = this.segments.length ? `구간 ${this.segments.length}개` : "말소리를 찾지 못했습니다.";
+    this.buildRows();
+    this.refresh();
+    if (!this.segments.length) return;
+    // Show the words at once if the model is already here; otherwise offer to download it.
     const stt = (this.stt ??= this.options.stt());
     let missing = 0;
     for (const asset of stt.assets()) missing += asset.size - (await storedBytes(asset));
     if (mine !== this.opened) return;
     if (!missing) return this.recognise(mine);
-    const load = $<HTMLButtonElement>("edstt");
-    load.hidden = false;
-    load.textContent = `글자로 자르기: 인식 모델 받기 (${(missing / 1e6).toFixed(0)} MB)`;
+    const load = button("edstt");
+    load.style.visibility = "visible";
+    load.textContent = `글자 받기 (${(missing / 1e6).toFixed(0)} MB)`;
     load.onclick = () => void this.recognise(mine).catch(this.options.error);
   }
 
   private async recognise(mine: number) {
-    const file = this.set!.files[this.index];
     const stt = (this.stt ??= this.options.stt());
-    const bar = $<HTMLProgressElement>("edbar");
     const note = $("edstate");
-    $("edstt").hidden = true;
-    bar.hidden = false;
-    try {
-      await download(stt.assets(), (p) => {
-        bar.value = p.loaded / p.total;
-        note.textContent = `인식 모델 ${(p.loaded / 1e6).toFixed(0)} / ${(p.total / 1e6).toFixed(0)} MB`;
-      });
-      const started = performance.now();
-      bar.removeAttribute("value");
-      note.textContent = "인식 모델 올리는 중";
-      await stt.load();
-      // 16 kHz for the recogniser: the mean of each three samples.
-      const low = new Float32Array(Math.floor(this.audio.length / 3));
-      for (let i = 0; i < low.length; i++) low[i] = (this.audio[3 * i] + this.audio[3 * i + 1] + this.audio[3 * i + 2]) / 3;
-      const audio = this.audio;
-      const tokens = await stt.timedTokens(low, (done, total) => {
-        bar.value = done / total;
-        note.textContent = `받아쓰는 중 ${done.toFixed(0)} / ${total.toFixed(0)}초`;
-      });
+    button("edstt").style.visibility = "hidden";
+    await download(stt.assets(), (p) => {
+      if (mine === this.opened) note.textContent = `인식 모델 ${(p.loaded / 1e6).toFixed(0)} / ${(p.total / 1e6).toFixed(0)} MB`;
+    });
+    note.textContent = "인식 모델 올리는 중";
+    await stt.load();
+    for (const [i, { start, end }] of this.segments.entries()) {
       if (mine !== this.opened) return;
-      file.units = textUnits(tokens, audio, 48000);
-      note.textContent = `글자 ${file.units.length}묶음 · ${((performance.now() - started) / 1000).toFixed(1)}초 걸림 · 묶음을 누르면 빼거나 되살립니다`;
-      this.showUnits();
-    } finally {
-      // A newer file may be using the bar by now.
-      if (mine === this.opened) bar.hidden = true;
+      note.textContent = `받아쓰는 중 ${i + 1} / ${this.segments.length}`;
+      // 16 kHz for the recogniser: the mean of each three samples.
+      const part = this.audio.subarray(Math.round(start * 48000), Math.round(Math.min(end, start + 19) * 48000));
+      const low = new Float32Array(Math.floor(part.length / 3));
+      for (let j = 0; j < low.length; j++) low[j] = (part[3 * j] + part[3 * j + 1] + part[3 * j + 2]) / 3;
+      const words = await stt.recognize(low);
+      if (mine !== this.opened) return;
+      this.texts[i] = words;
+      this.refresh();
     }
+    note.textContent = `구간 ${this.segments.length}개`;
   }
 
-  private showUnits() {
-    const units = this.set!.files[this.index].units!;
-    if (!units.length) $("edstate").textContent = "말소리를 알아듣지 못했습니다. 파형을 끌어서 고르세요.";
-    $("units").replaceChildren(
-      ...units.map((unit) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = unit.text || "…";
-        button.title = `${unit.start.toFixed(2)}–${unit.end.toFixed(2)}초`;
-        button.classList.toggle("off", keptShare(this.keep, unit.start, unit.end) < 0.5);
-        button.onclick = () => {
-          const on = keptShare(this.keep, unit.start, unit.end) >= 0.5;
-          this.selection = [unit.start, unit.end];
-          this.change((on ? removeRange : addRange)(this.keep, unit.start, unit.end));
+  private buildRows() {
+    $("pieces").replaceChildren(
+      ...this.segments.map((segment, i) => {
+        const row = document.createElement("li");
+        const use = document.createElement("input");
+        use.type = "checkbox";
+        use.checked = segment.on;
+        use.setAttribute("aria-label", `${i + 1}번 구간 쓰기`);
+        use.onchange = () => {
+          this.segments[i].on = use.checked;
+          this.selected = i;
+          this.refresh();
         };
-        return button;
+        const listen = document.createElement("button");
+        listen.type = "button";
+        listen.onclick = () => {
+          this.selected = i;
+          this.refresh();
+          this.play(i);
+        };
+        row.onclick = (e) => {
+          if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
+          this.selected = i;
+          this.refresh();
+        };
+        row.append(use, listen, document.createElement("span"));
+        return row;
       }),
     );
   }
 
-  private change(keep: Range[]) {
-    this.keep = keep;
+  /** Puts the current state into the elements that are already there. */
+  private refresh() {
+    [...$("pieces").children].forEach((row, i) => {
+      const { start, end, on } = this.segments[i];
+      row.classList.toggle("selected", i === this.selected);
+      row.classList.toggle("off", !on);
+      row.querySelector("button")!.textContent = this.playing === i ? "■" : "▶";
+      row.querySelector("span")!.textContent = `${i + 1}. ${start.toFixed(1)}–${end.toFixed(1)}초 (${(end - start).toFixed(1)}초) ${this.texts[i]}`;
+    });
+    const chosen = this.segments[this.selected];
+    $("edsel").textContent = chosen ? `고른 구간 ${this.selected + 1}번 · ${chosen.start.toFixed(2)}–${chosen.end.toFixed(2)}초` : "";
+    for (const id of ["edsm", "edsp", "edem", "edep", "edone", "edplay", "edsave"]) button(id).disabled = !chosen;
+    button("edone").textContent = this.playing >= 0 ? "정지" : "구간 듣기";
+    button("edplay").textContent = this.playing === ALL ? "정지" : "쓸 것 모두 듣기";
+    const others = this.set!.files.reduce((n, f, i) => n + (i === this.index ? 0 : keptSeconds(keptParts(f) ?? [[0, f.duration ?? 0]])), 0);
+    drawMeter($("edmeter"), others + this.segments.reduce((n, s) => n + (s.on ? s.end - s.start : 0), 0));
     this.draw();
-    if (this.set!.files[this.index].units) this.showUnits();
   }
 
   private draw() {
@@ -187,64 +197,65 @@ export class Editor {
     const g = canvas.getContext("2d")!;
     const { width, height } = canvas;
     const x = (t: number) => (t / this.duration) * width;
-    const ink = getComputedStyle(canvas).color;
-    if (this.selection) {
+    const chosen = this.segments[this.selected];
+    if (chosen) {
       g.fillStyle = "rgba(23,70,199,.25)";
-      g.fillRect(x(this.selection[0]), 0, x(this.selection[1]) - x(this.selection[0]), height);
+      g.fillRect(x(chosen.start), 0, x(chosen.end) - x(chosen.start), height);
     }
+    const ink = getComputedStyle(canvas).color;
     const top = Math.max(0.01, ...this.peaks);
     this.peaks.forEach((peak, c) => {
       const t = ((c + 0.5) / this.peaks.length) * this.duration;
-      const kept = this.keep.some(([a, b]) => t >= a && t <= b);
-      g.fillStyle = kept ? ink : "rgba(128,128,128,.35)";
+      g.fillStyle = this.segments.some((s) => s.on && t >= s.start && t <= s.end) ? ink : "rgba(128,128,128,.35)";
       const h = Math.max(1, (peak / top) * (height - 4));
       g.fillRect((c / this.peaks.length) * width, (height - h) / 2, Math.max(1, width / this.peaks.length - 0.5), h);
     });
-    const selected = this.selection ? `고른 구간 ${this.selection[0].toFixed(2)}–${this.selection[1].toFixed(2)}초 (${(this.selection[1] - this.selection[0]).toFixed(2)}초) · ` : "";
-    $("edsel").textContent = `${selected}이 파일에서 남김 ${keptSeconds(this.keep).toFixed(1)} / ${this.duration.toFixed(1)}초`;
-    for (const id of ["edkeep", "edcut"]) $<HTMLButtonElement>(id).disabled = !this.selection;
-    const others = this.set!.files.reduce((n, f, i) => n + (i === this.index ? 0 : keptSeconds(f.keep ?? [[0, f.duration ?? 0]])), 0);
-    drawMeter($("edmeter"), others + keptSeconds(this.keep));
   }
 
-  /** The selection, or else everything that is kept. */
-  private play() {
-    if (this.playing) return this.stop();
-    const part = applyKeep(this.audio, 48000, this.selection ? [this.selection] : this.keep);
+  private nudge(start: number, end: number) {
+    const segment = this.segments[this.selected];
+    if (!segment) return;
+    segment.start = Math.max(0, Math.min(segment.start + start, segment.end - NUDGE));
+    segment.end = Math.min(this.duration, Math.max(segment.end + end, segment.start + NUDGE));
+    this.stop();
+    this.refresh();
+  }
+
+  /** Plays piece `what`, or every used piece; pressing again stops. */
+  private play(what: number) {
+    const was = this.playing;
+    this.stop();
+    if (was === what) return this.refresh();
+    const chosen = what === ALL ? this.segments.filter((s) => s.on) : [this.segments[what]];
+    const part = applyKeep(this.audio, 48000, chosen.map((s) => [s.start, s.end]));
     if (!part.length) return;
-    const context = new AudioContext({ sampleRate: 48000 });
+    const context = (this.context = new AudioContext({ sampleRate: 48000 }));
     const buffer = context.createBuffer(1, part.length, 48000);
     buffer.getChannelData(0).set(part);
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
-    const button = $("edplay");
-    const started = context.currentTime;
-    const timer = setInterval(() => (button.textContent = `멈춤 ${(context.currentTime - started).toFixed(1)}/${(part.length / 48000).toFixed(1)}초`), 100);
-    this.playing = {
-      context,
-      stop: () => {
-        clearInterval(timer);
-        button.textContent = "재생";
-        void context.close();
-      },
+    source.onended = () => {
+      if (this.context !== context) return;
+      this.stop();
+      this.refresh();
     };
-    source.onended = () => this.playing?.context === context && this.stop();
+    this.playing = what;
     source.start();
+    this.refresh();
   }
 
   private stop() {
-    this.playing?.stop();
-    this.playing = undefined;
+    void this.context?.close();
+    this.context = undefined;
+    this.playing = NONE;
   }
 
   private async save() {
     const set = this.set!;
-    const file = set.files[this.index];
-    if (!keptSeconds(this.keep)) throw new Error("남긴 구간이 없습니다.");
-    const whole = this.keep.length === 1 && this.keep[0][0] < 0.01 && this.keep[0][1] > this.duration - 0.01;
-    file.keep = whole ? undefined : this.keep;
-    delete set.voice; // analysed again from the kept parts at the next load
+    if (!this.segments.some((s) => s.on)) throw new Error("쓸 구간을 하나 이상 켜 주세요.");
+    set.files[this.index].segments = this.segments.map((s) => ({ ...s }));
+    delete set.voice; // analysed again from the used pieces at the next load
     await this.options.saved(set, this.index);
     $("edstate").textContent = "저장했습니다.";
   }
@@ -252,9 +263,7 @@ export class Editor {
   close() {
     this.stop();
     this.opened++;
-    this.selection = undefined;
     this.setId = undefined;
     $("editor").hidden = true;
-    $("edbar").hidden = true;
   }
 }
