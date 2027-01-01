@@ -44,23 +44,27 @@
         <ul id="setfiles" class="num"></ul>
         <div id="setmeter" class="range"></div>
         <div id="editor" hidden>
-          <p id="edname" class="num"></p>
-          <canvas id="wave" height="90" aria-label="파형. 끌어서 구간을 고릅니다"></canvas>
-          <p id="edsel" class="num"></p>
-          <div class="row wrap">
-            <button type="button" id="edplay">재생</button>
-            <button type="button" id="edkeep">고른 구간만 남기기</button>
-            <button type="button" id="edcut">고른 구간 빼기</button>
-            <button type="button" id="edall">전부 되살리기</button>
+          <div class="edtop">
+            <p id="edname" class="num"></p>
+            <div id="edmeter" class="range"></div>
+            <canvas id="wave" height="64" aria-label="파형"></canvas>
+            <div class="row edstatus"><p id="edstate" class="num"></p><button type="button" id="edstt">글자 받기</button></div>
           </div>
-          <progress id="edbar" max="1" value="0" hidden></progress>
-          <p id="edstate" class="num"></p>
-          <button type="button" id="edstt" hidden></button>
-          <div id="units" lang="ja"></div>
-          <div id="edmeter" class="range"></div>
-          <div class="row">
-            <button type="button" id="edsave" class="primary">저장</button>
-            <button type="button" id="edclose">닫기</button>
+          <ol id="pieces"></ol>
+          <div class="edbottom">
+            <p id="edsel" class="num"></p>
+            <div class="grid four">
+              <button type="button" id="edsm">시작 −0.1</button>
+              <button type="button" id="edsp">시작 +0.1</button>
+              <button type="button" id="edem">끝 −0.1</button>
+              <button type="button" id="edep">끝 +0.1</button>
+            </div>
+            <div class="grid two">
+              <button type="button" id="edone">구간 듣기</button>
+              <button type="button" id="edplay">쓸 것 모두 듣기</button>
+              <button type="button" id="edsave" class="primary">저장</button>
+              <button type="button" id="edclose">닫기</button>
+            </div>
           </div>
         </div>
         <label for="refadd">이 프리셋에 파일 더 넣기</label>

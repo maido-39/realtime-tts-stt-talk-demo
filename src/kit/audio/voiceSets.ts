@@ -1,17 +1,20 @@
 // Voice presets: reference recordings kept on the device under a name, together with the encoded voice,
 // so they are uploaded and analysed only once.
 
-import type { Range, Unit } from "./trim.ts";
+import type { Range, Segment } from "./trim.ts";
 
 export interface VoiceFile {
   name: string;
   blob: Blob;
-  /** The parts to use, in seconds; all of it when absent. The file itself is never changed. */
-  keep?: Range[];
-  /** Length in seconds, and the recognised text units; filled in when first looked at. */
+  /** The pieces the file was cut into, as last saved; all of the file is used when absent. */
+  segments?: Segment[];
+  /** Length in seconds, filled in when first looked at. */
   duration?: number;
-  units?: Unit[];
 }
+
+/** The parts of a file to use, or undefined for all of it. */
+export const keptParts = (file: VoiceFile): Range[] | undefined =>
+  file.segments?.filter((s) => s.on).map((s) => [s.start, s.end]);
 
 export interface VoiceSet {
   id: string;

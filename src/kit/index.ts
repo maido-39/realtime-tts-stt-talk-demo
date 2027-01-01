@@ -9,7 +9,7 @@ export { KoyoriTts, ChibiTts } from "./tts/index.ts";
 export { IrodoriTts, decode48k, type IrodoriConfig, type EncodedVoice } from "./tts/irodori/index.ts";
 export { Mic, SAMPLE_RATE } from "./audio/mic.ts";
 export { EnergyVad } from "./audio/vad.ts";
-export { listVoiceSets, saveVoiceSet, updateVoiceSet, deleteVoiceSet, type VoiceSet, type VoiceFile } from "./audio/voiceSets.ts";
+export { listVoiceSets, saveVoiceSet, updateVoiceSet, deleteVoiceSet, keptParts, type VoiceSet, type VoiceFile } from "./audio/voiceSets.ts";
 export * from "./audio/trim.ts";
 export { Player } from "./audio/player.ts";
 export { SentenceChunker, speakable } from "./pipeline/chunker.ts";
