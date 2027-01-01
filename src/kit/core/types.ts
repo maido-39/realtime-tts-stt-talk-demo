@@ -1,15 +1,16 @@
 // The three engine contracts. Anything that implements one of these can be swapped into the pipeline,
 // or used on its own in another app.
 
-export interface LoadProgress {
-  /** 0..1 when known. */
-  ratio?: number;
-  note: string;
-}
-export type OnProgress = (p: LoadProgress) => void;
+import type { Asset } from "./assets.ts";
+
+/** What an engine is doing right now, for display. */
+export type OnStatus = (note: string) => void;
 
 export interface Engine {
-  load(onProgress?: OnProgress): Promise<void>;
+  /** The files to download, with exact sizes, so an app can show one total before loading. */
+  assets(): Asset[];
+  /** Downloads whatever is still missing, then initialises. */
+  load(onStatus?: OnStatus): Promise<void>;
   dispose(): void;
 }
 
@@ -23,8 +24,8 @@ export interface SttOptions {
 }
 
 export interface SttSession {
-  /** 16 kHz mono samples in -1..1. */
-  push(samples: Float32Array): void;
+  /** 16 kHz mono samples in -1..1. Resolves once they are recognised (await it to pace a file). */
+  push(samples: Float32Array): Promise<void>;
   onPartial: (text: string) => void;
   finish(): Promise<string>;
   cancel(): void;

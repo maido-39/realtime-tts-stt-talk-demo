@@ -1,6 +1,6 @@
 // Mic -> VAD -> STT -> LLM -> TTS -> speaker, with the stages overlapping to keep latency low.
 // Knows only the engine contracts, never a specific model.
-import { Mic } from "../audio/mic.ts";
+import { Mic, type MicStep } from "../audio/mic.ts";
 import { Player } from "../audio/player.ts";
 import { EnergyVad } from "../audio/vad.ts";
 import type { ChatMessage, LlmEngine, SttEngine, SttOptions, SttSession, TtsEngine } from "../core/types.ts";
@@ -16,6 +16,30 @@ export interface Timings {
   ttsFirst?: number;
   total?: number;
 }
+
+/** Live numbers of the turn in progress; read them as often as you like. */
+export interface Activity {
+  /** Length of the utterance being heard, and how long it has been quiet, out of `silenceMs`. */
+  speechMs: number;
+  quietMs: number;
+  silenceMs: number;
+  /** Set once the recogniser has returned. */
+  sttDone: boolean;
+  sttSince?: number;
+  llmSince?: number;
+  llmDone: boolean;
+  tokens: number;
+  tokensPerSecond: number;
+  chunksQueued: number;
+  chunksSpoken: number;
+  played: number;
+  playTotal: number;
+}
+
+const blank = () => ({
+  sttDone: false, sttSince: undefined as number | undefined, llmSince: undefined as number | undefined,
+  llmDone: false, tokens: 0, firstAt: 0, lastAt: 0, chunksQueued: 0, chunksSpoken: 0,
+});
 
 export interface ConversationEvents {
   state?(state: State): void;
@@ -52,6 +76,22 @@ export class Conversation {
   private deafUntil = 0;
   private state: State = "off";
   private config: ConversationConfig;
+  private now = blank();
+
+  activity(): Activity {
+    const { firstAt, lastAt, ...n } = this.now;
+    const { played, total } = this.player.progress;
+    const heard = this.vad.active;
+    return {
+      ...n,
+      speechMs: heard ? this.vad.speechMs : 0,
+      quietMs: heard ? this.vad.quietMs : 0,
+      silenceMs: this.vad.silenceMs,
+      tokensPerSecond: lastAt > firstAt ? ((n.tokens - 1) * 1000) / (lastAt - firstAt) : 0,
+      played,
+      playTotal: total,
+    };
+  }
 
   constructor(config: ConversationConfig) {
     this.config = config;
@@ -61,9 +101,10 @@ export class Conversation {
     };
   }
 
-  async start() {
-    await this.player.unlock();
-    await this.mic.start((frame) => this.hear(frame));
+  async start(onStep?: (step: MicStep) => void) {
+    const unlocked = this.player.unlock();
+    await this.mic.start((frame) => this.hear(frame), onStep);
+    await unlocked;
     this.set("listening");
   }
 
@@ -83,6 +124,7 @@ export class Conversation {
     this.session?.cancel();
     this.session = undefined;
     this.vad.reset();
+    this.now = blank();
     await this.respond(text, performance.now(), {});
   }
 
@@ -120,15 +162,21 @@ export class Conversation {
 
     if (event.type === "start") {
       this.interrupt();
+      this.now = blank();
       this.session = this.config.stt.start(this.config.sttOptions?.());
       this.session.onPartial = (text) => this.config.events?.partial?.(text);
-      for (const f of event.frames) this.session.push(f);
+      for (const f of event.frames) this.push(f);
       this.set("hearing");
     } else if (event.type === "speech") {
-      this.session?.push(event.frame);
+      this.push(event.frame);
     } else {
       void this.endOfSpeech();
     }
+  }
+
+  private push(frame: Float32Array) {
+    // Live audio is not paced; finish() is queued behind every push.
+    this.session?.push(frame).catch((error) => this.config.events?.error?.(error));
   }
 
   private async endOfSpeech() {
@@ -140,8 +188,9 @@ export class Conversation {
     const turn = (this.turn = new AbortController());
     this.set("thinking");
     try {
-      const before = performance.now();
+      const before = (this.now.sttSince = performance.now());
       const text = (await session.finish()).trim();
+      this.now.sttDone = true;
       if (turn.signal.aborted) return;
       if (!text) {
         this.turn = undefined;
@@ -163,7 +212,9 @@ export class Conversation {
 
     let speech = Promise.resolve();
     let failure: unknown;
+    const now = this.now;
     const chunker = new SentenceChunker((chunk) => {
+      now.chunksQueued++;
       // Synthesis runs in its own worker, in order, while the LLM keeps generating.
       speech = speech
         .then(async () => {
@@ -178,6 +229,7 @@ export class Conversation {
             timings.total = performance.now() + wait * 1000 - ended;
             events?.timings?.(timings);
           }
+          now.chunksSpoken++;
           this.set("speaking");
         })
         .catch((error) => void (failure ??= error));
@@ -189,11 +241,14 @@ export class Conversation {
       const onToken = (piece: string) => {
         if (signal.aborted) return;
         timings.llmFirstToken ??= performance.now() - started;
+        now.tokens++;
+        now.lastAt = performance.now();
+        now.firstAt ||= now.lastAt;
         reply += piece;
         events?.reply?.(reply);
         chunker.push(piece);
       };
-      const started = performance.now();
+      const started = (now.llmSince = performance.now());
       if (llm) {
         const messages: ChatMessage[] = [
           { role: "system", content: this.config.systemPrompt },
@@ -205,6 +260,7 @@ export class Conversation {
         onToken(text);
       }
       if (signal.aborted) return;
+      now.llmDone = true;
       chunker.flush();
       this.history = [...this.history, asked, { role: "assistant" as const, content: reply }].slice(-HISTORY);
       await speech;

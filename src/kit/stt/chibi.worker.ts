@@ -1,12 +1,13 @@
 import { load } from "chibi-runtime/asr-v2";
+import { storedBytesChecked } from "../core/assets.ts";
 import { serve } from "../core/rpc.ts";
 
 let recognizer: Awaited<ReturnType<typeof load>>;
 const streams = new Map<number, ReturnType<typeof recognizer.stream>>();
 
 serve({
-  async load({ model }) {
-    recognizer = await load(model);
+  async load({ asset }) {
+    recognizer = await load(await storedBytesChecked(asset));
   },
   start({ session, options }) {
     streams.set(session, recognizer.stream(options));

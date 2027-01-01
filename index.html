@@ -3,82 +3,110 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#101418" />
-    <title>온디바이스 일본어 음성대화</title>
+    <title>일본어 음성대화</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./src/app/style.css" />
   </head>
   <body>
-    <main>
-      <header>
-        <h1>일본어 음성대화 <small>온디바이스</small></h1>
-        <p id="gpu">GPU 확인 중…</p>
-      </header>
+    <header>
+      <h1>일본어 음성대화</h1>
+      <span id="env">확인 중</span>
+    </header>
 
-      <section id="setup">
-        <label>LLM
-          <select id="llm">
-            <option value="lfm-1.2b">LFM2.5-1.2B-JP (744 MB, WebGPU)</option>
-            <option value="lfm-350m">LFM2.5-350M (255 MB, WebGPU)</option>
-            <option value="chibi">chibi-llm (71 MB, CPU, 캐릭터 잡담)</option>
-            <option value="none">없음 — 들은 말 따라하기</option>
-          </select>
-        </label>
-        <label>TTS
-          <select id="tts">
-            <option value="koyori">Koyori-TTS Nano (가장 빠름)</option>
-            <option value="chibi">chibi-tts</option>
-          </select>
-        </label>
-        <button id="load" class="primary">모델 불러오기</button>
-        <ul id="progress" hidden>
-          <li><span>STT</span><progress max="1"></progress><em></em></li>
-          <li><span>LLM</span><progress max="1"></progress><em></em></li>
-          <li><span>TTS</span><progress max="1"></progress><em></em></li>
-        </ul>
-        <p class="hint">처음 한 번만 내려받고 브라우저에 저장합니다. 와이파이를 권장합니다.</p>
-      </section>
+    <main id="setup">
+      <p>일본어로 말하면 일본어 음성으로 답합니다. 처리는 모두 이 기기에서 하고, 처음 한 번 모델 파일을 받습니다.</p>
+      <label for="llm">대답 생성 (LLM)</label>
+      <select id="llm">
+        <option value="lfm-1.2b">LFM2.5 1.2B 일본어 — GPU 필요</option>
+        <option value="lfm-350m">LFM2.5 350M — GPU 필요</option>
+        <option value="chibi">chibi-llm — CPU, 짧은 잡담용</option>
+        <option value="none">없음 — 들은 말을 따라 하기</option>
+      </select>
+      <label for="tts">목소리 (TTS)</label>
+      <select id="tts">
+        <option value="koyori">Koyori-TTS Nano</option>
+        <option value="chibi">chibi-tts</option>
+      </select>
+      <p id="warning" class="warning" hidden></p>
 
-      <section id="talk" hidden>
-        <div id="log" aria-live="polite"></div>
-        <div id="status"><meter id="level" min="0" max="0.2"></meter><span id="state">대기</span></div>
-        <dl id="timings">
-          <div><dt>침묵 판정</dt><dd data-t="endpoint">–</dd></div>
-          <div><dt>STT 확정</dt><dd data-t="stt">–</dd></div>
-          <div><dt>LLM 첫 토큰</dt><dd data-t="llmFirstToken">–</dd></div>
-          <div><dt>TTS 첫 조각</dt><dd data-t="ttsFirst">–</dd></div>
-          <div><dt>말끝→첫 소리</dt><dd data-t="total">–</dd></div>
-        </dl>
-        <div class="row">
-          <button id="mic" class="primary">🎙 대화 시작</button>
-          <button id="interrupt">■ 멈춤</button>
-          <button id="clear">지우기</button>
-        </div>
-        <form id="typed">
-          <input id="text" lang="ja" placeholder="日本語で入力しても試せます" autocomplete="off" />
-          <button>보내기</button>
-        </form>
-        <details>
-          <summary>설정</summary>
-          <label class="check"><input type="checkbox" id="barge" /> 대답 중에 말 끊기 (이어폰 권장)</label>
-          <label class="check"><input type="checkbox" id="fillers" /> えー・あの 같은 필러 남기기</label>
-          <label>침묵 판정 <output id="silenceOut">600 ms</output>
-            <input type="range" id="silence" min="300" max="1500" step="100" value="600" /></label>
-          <label>마이크 감도 (낮을수록 민감)
-            <input type="range" id="threshold" min="0.003" max="0.06" step="0.001" value="0.01" /></label>
-          <label>우선 인식할 단어 (쉼표로 구분)<input id="words" lang="ja" placeholder="聖徳太子, 逆瀬川" /></label>
-          <label>캐릭터 / 시스템 프롬프트<textarea id="prompt" lang="ja" rows="4"></textarea></label>
-        </details>
-      </section>
+      <table id="plan">
+        <thead><tr><th>단계</th><th>크기</th><th>상태</th></tr></thead>
+        <tbody></tbody>
+      </table>
 
-      <p id="error" role="alert" hidden></p>
+      <div id="overall" hidden>
+        <progress id="bar" max="1" value="0"></progress>
+        <p id="bytes" class="num"></p>
+      </div>
 
-      <footer>
-        음성과 대화 내용은 기기 밖으로 보내지 않습니다(모델 파일만 내려받음).<br />
-        STT chibi-asr-v2 · LLM LFM2.5 (LFM Open License) · 音声合成：Koyori-TTS Nano（Koyori）/ chibi-tts ·
-        <a href="./vendor/koyori/licenses.html">Koyori 이용 조건</a>
-      </footer>
+      <div class="row">
+        <button id="load" class="primary">내려받고 시작</button>
+        <button id="cancel" hidden>취소</button>
+      </div>
+      <p class="storage"><span id="stored">저장된 모델 확인 중</span> <button id="wipe" class="link">모두 삭제</button></p>
     </main>
+
+    <main id="talk" hidden>
+      <ol id="log"></ol>
+
+      <table id="stages" aria-label="지금 처리 중인 단계">
+        <tbody>
+          <tr data-s="hear"><th>듣기</th><td><meter min="-60" max="0" value="-60"></meter></td><td class="num"></td></tr>
+          <tr data-s="silence"><th>말끝 확인</th><td><progress max="1" value="0"></progress></td><td class="num"></td></tr>
+          <tr data-s="stt"><th>받아쓰기</th><td><progress max="1" value="0"></progress></td><td class="num"></td></tr>
+          <tr data-s="llm"><th>대답 생성</th><td><progress max="1" value="0"></progress></td><td class="num"></td></tr>
+          <tr data-s="tts"><th>음성 합성</th><td><progress max="1" value="0"></progress></td><td class="num"></td></tr>
+          <tr data-s="play"><th>재생</th><td><progress max="1" value="0"></progress></td><td class="num"></td></tr>
+        </tbody>
+      </table>
+
+      <div class="row">
+        <button id="mic" class="primary">마이크 켜기</button>
+        <button id="interrupt">대답 끊기</button>
+        <button id="clear">기록 지우기</button>
+        <button id="copy">기록 복사</button>
+      </div>
+      <p id="state" role="status">마이크 꺼짐</p>
+      <textarea id="dump" rows="6" readonly hidden></textarea>
+
+      <form id="typed" class="row">
+        <input id="text" lang="ja" placeholder="일본어로 입력해서 시험" autocomplete="off" />
+        <button>보내기</button>
+      </form>
+
+      <details id="filebox">
+        <summary>녹음 파일 받아쓰기</summary>
+        <input type="file" id="file" accept="audio/*,video/*" />
+        <progress id="filebar" max="1" value="0"></progress>
+        <p id="filestate" class="num">파일을 고르면 바로 시작합니다.</p>
+        <textarea id="transcript" lang="ja" rows="5" readonly></textarea>
+        <div class="row">
+          <button id="filecopy">글 복사</button>
+          <button id="filestop" disabled>받아쓰기 중단</button>
+        </div>
+      </details>
+
+      <details>
+        <summary>설정</summary>
+        <label class="check"><input type="checkbox" id="barge" /> 대답하는 동안에도 듣기 (이어폰 권장)</label>
+        <label class="check"><input type="checkbox" id="fillers" /> えー, あの 같은 군말 남기기</label>
+        <label for="silence">말끝으로 보는 침묵 <output id="silenceOut">600 ms</output></label>
+        <input type="range" id="silence" min="300" max="1500" step="100" value="600" />
+        <label for="threshold">음성으로 보는 최소 음량 <output id="thresholdOut">-40 dB</output></label>
+        <input type="range" id="threshold" min="-52" max="-24" step="1" value="-40" />
+        <label for="words">우선 인식할 단어 (쉼표로 구분)</label>
+        <input id="words" lang="ja" />
+        <label for="prompt">대답 지시문</label>
+        <textarea id="prompt" lang="ja" rows="4"></textarea>
+      </details>
+    </main>
+
+    <p id="error" role="alert" hidden></p>
+
+    <footer>
+      STT chibi-asr-v2 · LLM LFM2.5 (LFM Open License) / chibi-llm · 音声合成：Koyori-TTS Nano（Koyori）/ chibi-tts ·
+      <a href="./vendor/koyori/licenses.html">Koyori 이용 조건</a>
+    </footer>
     <script type="module" src="./src/app/main.ts"></script>
   </body>
 </html>

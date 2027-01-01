@@ -5,32 +5,36 @@ import {
   InterruptableStoppingCriteria,
   type TextGenerationPipeline,
 } from "@huggingface/transformers";
+import { storedBlob, type Asset } from "../core/assets.ts";
 import { serve } from "../core/rpc.ts";
 
 let generator: TextGenerationPipeline;
 const stopping = new InterruptableStoppingCriteria();
 
 serve({
-  async load({ model, revision, device, dtype, ortBase }, emit) {
+  async load({ model, revision, device, dtype, ortBase, assets }, emit) {
     const wasm = env.backends.onnx.wasm!;
     wasm.wasmPaths = {
       mjs: `${ortBase}ort-wasm-simd-threaded.asyncify.mjs`,
       wasm: `${ortBase}ort-wasm-simd-threaded.asyncify.wasm`,
     };
-    const files = new Map<string, { loaded: number; total: number }>();
-    generator = (await pipeline("text-generation", model, {
-      revision,
-      device,
-      dtype,
-      progress_callback: (p: any) => {
-        if (p.status !== "progress") return;
-        files.set(p.file, { loaded: p.loaded, total: p.total });
-        let loaded = 0;
-        let total = 0;
-        for (const f of files.values()) (loaded += f.loaded), (total += f.total);
-        emit("progress", { loaded, total });
+    // The files are already on the device; transformers.js reads them from our store.
+    const stored = new Map((assets as Asset[]).map((a) => [a.url, a]));
+    env.allowLocalModels = false;
+    env.useBrowserCache = false;
+    env.useCustomCache = true;
+    env.customCache = {
+      async match(key: string) {
+        const asset = stored.get(String(key));
+        if (!asset) return undefined;
+        const type = asset.url.endsWith(".mjs") ? "text/javascript" : "application/octet-stream";
+        return new Response(await storedBlob(asset), {
+          headers: { "content-type": type, "content-length": String(asset.size) },
+        });
       },
-    })) as TextGenerationPipeline;
+      async put() {},
+    };
+    generator = (await pipeline("text-generation", model, { revision, device, dtype })) as TextGenerationPipeline;
     // Compile the shaders now, not on the user's first sentence.
     emit("warmup", null);
     await generator([{ role: "user", content: "こんにちは" }], { max_new_tokens: 2 });

@@ -65,31 +65,36 @@ const session = stt.start({ words: ["逆瀬川"], fillers: false });
 session.onPartial = console.log;
 new Mic().start((frame) => session.push(frame));   // 끝나면 await session.finish()
 
-// TTS만 (coreUrl: public/vendor/koyori/koyori-core.js 를 서빙하는 주소)
-const tts = new KoyoriTts(coreUrl);
+// TTS만 (koyori-core.js를 서빙하는 주소와 파일 크기)
+const tts = new KoyoriTts(coreUrl, coreBytes);
 const player = new Player();
 await player.unlock();                              // 클릭 이벤트 안에서
 await tts.load();
 player.play(await tts.synthesize("こんにちは"));
 
 // LLM만 (ortBase: public/vendor/ort/ 를 서빙하는 주소)
-const llm = new TransformersLlm({ model: "LiquidAI/LFM2.5-1.2B-JP-202606-ONNX", ortBase });
+const llm = new TransformersLlm({ model, revision, files, ortBase, ortSizes });   // 값은 src/app/main.ts 참고
 await llm.load();
 await llm.generate([{ role: "user", content: "こんにちは" }], { onToken: console.log });
 ```
 
 새 모델은 `core/types.ts`의 인터페이스를 구현하면 `Conversation`에 그대로 꽂을 수 있습니다.
 
+## 다운로드와 파일 받아쓰기
+
+- 모델은 `core/assets.ts` 하나가 8MB 조각으로 받아 저장합니다. 끊기면 재시도하고, 취소하거나 새로고침해도 받은 조각부터 이어갑니다.
+- "녹음 파일 받아쓰기"에 음성 파일을 넣으면 글로 바꿉니다(`transcribeFile`).
+- "기록 복사"는 브라우저·모델·턴별 지연을 클립보드에 담습니다. 아무 데도 전송하지 않습니다.
+
 ## 검증한 범위
 
-리눅스의 헤드리스 Chromium에 합성 음성을 가짜 마이크로 넣어 확인했습니다(4코어, GPU 없음).
+리눅스 컨테이너(4코어, GPU 없음)의 Chromium과 Firefox 162에서 확인했습니다.
 
-- STT → chibi-llm → Koyori: 말끝→첫 소리 약 1.5–1.6초(침묵 판정 0.6초 포함)
-- LFM2.5-350M: 소프트웨어 WebGPU에서 답변까지 동작(속도는 의미 없음)
-- LFM2.5-1.2B: 브라우저에서 로드 성공, 답변은 소프트웨어 GPU가 너무 느려 5분 안에 못 받음. q4f16 가중치는 Node CPU에서 정상 답변 확인
+- Firefox: 다운로드, 마이크(가상 장치에 합성 음성), 대답, 재생, 파일 받아쓰기, 기록 복사
+- Chromium: 다운로드 강제 끊기 후 재시도, 취소·새로고침 후 이어받기, LFM2.5-350M(소프트웨어 WebGPU)
+- 말끝→첫 소리: chibi-llm + Koyori 약 0.8–1.5초(침묵 판정 0.6초 포함)
 
-**확인하지 못한 것:** 실제 휴대폰의 속도·메모리·발열, `q4f16` WebGPU 경로, 실제 사람 목소리의 인식률,
-스피커 사용 시 에코(그래서 "말 끊기"는 기본 꺼짐).
+**확인하지 못한 것:** 실제 휴대폰(Firefox Android 포함)의 속도·메모리·발열, `q4f16` WebGPU 경로, 실제 사람 목소리의 인식률, 스피커 에코.
 
 ## 라이선스
 

@@ -27,9 +27,9 @@ export class EnergyVad {
   private noise = 0.003;
   private recent: Float32Array[] = [];
   private loud = 0;
-  private quietMs = 0;
-  private speechMs = 0;
-  private active = false;
+  quietMs = 0;
+  speechMs = 0;
+  active = false;
 
   constructor({ silenceMs = 600, minRms = 0.01 }: VadOptions = {}) {
     this.silenceMs = silenceMs;

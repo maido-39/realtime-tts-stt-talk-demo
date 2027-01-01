@@ -1,19 +1,21 @@
 // Two on-device Japanese voices behind the same TtsEngine contract.
+import { download, type Asset } from "../core/assets.ts";
+import { chibiAsset } from "../core/chibiAsset.ts";
 import { WorkerClient } from "../core/rpc.ts";
-import type { OnProgress, Speech, TtsEngine } from "../core/types.ts";
+import type { OnStatus, Speech, TtsEngine } from "../core/types.ts";
 
 abstract class WorkerTts implements TtsEngine {
   protected client?: WorkerClient;
 
+  abstract assets(): Asset[];
   protected abstract spawn(): Worker;
   protected abstract loadArgs(): object;
-  protected abstract label: string;
 
-  async load(onProgress?: OnProgress) {
-    onProgress?.({ note: this.label });
+  async load(onStatus?: OnStatus) {
+    await download(this.assets());
+    onStatus?.("WASM 초기화");
     this.client = new WorkerClient(this.spawn());
     await this.client.call("load", this.loadArgs());
-    onProgress?.({ ratio: 1, note: "ready" });
   }
 
   synthesize(text: string): Promise<Speech> {
@@ -32,35 +34,41 @@ abstract class WorkerTts implements TtsEngine {
 
 /** Koyori-TTS Nano: tiny and very fast. Show its voice terms (licenses.html) to your users. */
 export class KoyoriTts extends WorkerTts {
-  protected label = "Koyori-TTS Nano (1.6 MB)";
-  private coreUrl: string;
+  private core: Asset;
 
-  constructor(coreUrl: string) {
+  /** Where koyori-core.js is served, and its size in bytes. */
+  constructor(url: string, size: number) {
     super();
-    this.coreUrl = coreUrl;
+    this.core = { name: "koyori-core.js", url, size };
+  }
+  assets() {
+    return [this.core];
   }
   protected spawn() {
     return new Worker(new URL("./koyori.worker.ts", import.meta.url), { type: "module" });
   }
   protected loadArgs() {
-    return { coreUrl: this.coreUrl };
+    return { core: this.core };
   }
 }
 
-/** chibi-tts with the chibi-yomi reader, from chibi-runtime (~10 MB). */
+/** chibi-tts with the chibi-yomi reader, from chibi-runtime. */
 export class ChibiTts extends WorkerTts {
-  protected label = "chibi-tts (10 MB)";
   private voice?: string;
 
   constructor(voice?: string) {
     super();
     this.voice = voice;
   }
+  assets() {
+    return [chibiAsset("chibi-tts"), chibiAsset("chibi-yomi"), chibiAsset("chibi-yomi:words")];
+  }
   protected spawn() {
     return new Worker(new URL("./chibi.worker.ts", import.meta.url), { type: "module" });
   }
   protected loadArgs() {
-    return { model: "chibi-tts" };
+    const [voiceModel, reader, words] = this.assets();
+    return { voiceModel, reader, words };
   }
   protected synthesizeArgs(text: string) {
     return { text, voice: this.voice };

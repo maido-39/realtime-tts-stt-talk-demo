@@ -1,5 +1,7 @@
 export * from "./core/types.ts";
+export { download, storedBytes, clearStored, type Asset, type DownloadProgress } from "./core/assets.ts";
 export { ChibiStt } from "./stt/chibi.ts";
+export { transcribeFile, decodeMono16k, type FileProgress } from "./stt/file.ts";
 export { TransformersLlm, detectGpu } from "./llm/transformers.ts";
 export { ChibiLlm } from "./llm/chibi.ts";
 export { KoyoriTts, ChibiTts } from "./tts/index.ts";
@@ -7,4 +9,4 @@ export { Mic, SAMPLE_RATE } from "./audio/mic.ts";
 export { EnergyVad } from "./audio/vad.ts";
 export { Player } from "./audio/player.ts";
 export { SentenceChunker, speakable } from "./pipeline/chunker.ts";
-export { Conversation, type State, type Timings } from "./pipeline/conversation.ts";
+export { Conversation, type State, type Timings, type Activity } from "./pipeline/conversation.ts";

@@ -1,4 +1,5 @@
 // Koyori-TTS Nano. The core script (public/vendor/koyori) defines the WASM bytes and the kanji reader.
+import { storedBlob, type Asset } from "../core/assets.ts";
 import { serve } from "../core/rpc.ts";
 
 let engine: any;
@@ -8,11 +9,10 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const TOO_LONG = "too long";
 
-async function load({ coreUrl }: { coreUrl: string }) {
-  const res = await fetch(coreUrl);
-  if (!res.ok) throw new Error(`Koyori core: HTTP ${res.status}`);
+async function load({ core: asset }: { core: Asset }) {
+  const source = await (await storedBlob(asset)).text();
   // A classic script (upstream build output), so it is evaluated rather than imported.
-  const core = new Function(`${await res.text()}\nreturn { wasm: nanoWasm, toKana: self.toKana };`)();
+  const core = new Function(`${source}\nreturn { wasm: nanoWasm, toKana: self.toKana };`)();
   toKana = core.toKana;
   const bytes = Uint8Array.from(atob(core.wasm), (c) => c.charCodeAt(0));
   const deny = () => 8;

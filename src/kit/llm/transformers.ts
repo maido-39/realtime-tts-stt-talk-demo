@@ -1,12 +1,16 @@
 // Any transformers.js text-generation model, on WebGPU when the browser has it.
+import { download, type Asset } from "../core/assets.ts";
 import { WorkerClient } from "../core/rpc.ts";
-import type { ChatMessage, GenerateOptions, LlmEngine, OnProgress } from "../core/types.ts";
+import type { ChatMessage, GenerateOptions, LlmEngine, OnStatus } from "../core/types.ts";
 
 export interface TransformersLlmConfig {
   model: string;
-  revision?: string;
-  /** Where ort-wasm-simd-threaded.asyncify.{mjs,wasm} are served. */
+  revision: string;
+  /** Every file of the repository that loading reads, per dtype, with its size. */
+  files: Record<string, number>;
+  /** Where ort-wasm-simd-threaded.asyncify.{mjs,wasm} are served, and their sizes. */
   ortBase: string;
+  ortSizes: { mjs: number; wasm: number };
 }
 
 export interface GpuInfo {
@@ -31,27 +35,41 @@ export class TransformersLlm implements LlmEngine {
     this.config = config;
   }
 
-  async load(onProgress?: OnProgress) {
-    this.info = await detectGpu();
+  /** Call detect() first: the files depend on what the GPU can do. */
+  assets(): Asset[] {
+    const { model, revision, files, ortBase, ortSizes } = this.config;
+    const dtype = this.info?.dtype ?? "q4f16";
+    const other = dtype === "q4" ? "q4f16" : "q4";
+    const repo = Object.entries(files)
+      .filter(([path]) => !path.includes(`model_${other}.onnx`))
+      .map(([path, size]) => ({ name: path.split("/").pop()!, url: `https://huggingface.co/${model}/resolve/${revision}/${path}`, size }));
+    const ort = (["mjs", "wasm"] as const).map((kind) => ({
+      name: `ONNX Runtime .${kind}`,
+      url: `${ortBase}ort-wasm-simd-threaded.asyncify.${kind}`,
+      size: ortSizes[kind],
+    }));
+    return [...ort, ...repo];
+  }
+
+  async detect() {
+    return (this.info ??= await detectGpu());
+  }
+
+  async load(onStatus?: OnStatus) {
+    const info = await this.detect();
+    const assets = this.assets();
+    await download(assets);
     this.client = new WorkerClient(
       new Worker(new URL("./transformers.worker.ts", import.meta.url), { type: "module" }),
     );
-    const label = `${this.info.device} / ${this.info.dtype}`;
+    const label = info.device === "webgpu" ? `WebGPU ${info.dtype}` : `CPU ${info.dtype}`;
+    onStatus?.(`${label}: 가중치를 메모리에 올리는 중`);
+    const { model, revision, ortBase } = this.config;
     await this.client.call(
       "load",
-      { ...this.config, ...this.info },
-      {
-        onEvent: (name, data) => {
-          if (name === "warmup") onProgress?.({ note: `warming up (${label})` });
-          else if (data.total)
-            onProgress?.({
-              ratio: data.loaded / data.total,
-              note: `${label} ${(data.loaded / 1e6) | 0} / ${(data.total / 1e6) | 0} MB`,
-            });
-        },
-      },
+      { model, revision, ortBase, assets, ...info },
+      { onEvent: (name) => name === "warmup" && onStatus?.(`${label}: 셰이더 컴파일·시험 생성`) },
     );
-    onProgress?.({ ratio: 1, note: `ready (${label})` });
   }
 
   /** Calls run one at a time, so an interrupted reply has fully stopped before the next one begins. */

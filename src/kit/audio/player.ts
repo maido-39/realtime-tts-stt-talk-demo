@@ -5,6 +5,7 @@ export class Player {
   private context?: AudioContext;
   private sources = new Set<AudioBufferSourceNode>();
   private endsAt = 0;
+  private startedAt = 0;
   onIdle: () => void = () => {};
 
   /** Call from a user gesture, or the browser keeps the audio muted. */
@@ -26,6 +27,7 @@ export class Player {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(context.destination);
+    if (!this.sources.size) this.startedAt = context.currentTime;
     const at = Math.max(context.currentTime, this.endsAt);
     this.endsAt = at + buffer.duration;
     this.sources.add(source);
@@ -35,6 +37,13 @@ export class Player {
     };
     source.start(at);
     return at - context.currentTime;
+  }
+
+  /** Seconds played and queued of the speech being played now. */
+  get progress() {
+    const now = this.context?.currentTime ?? 0;
+    const total = this.busy ? this.endsAt - this.startedAt : 0;
+    return { played: Math.min(total, Math.max(0, now - this.startedAt)), total };
   }
 
   stop() {

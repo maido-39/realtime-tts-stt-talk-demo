@@ -1,6 +1,8 @@
 // chibi-llm: a 71 MB Japanese character-chat model on the CPU. No token streaming.
+import { download } from "../core/assets.ts";
+import { chibiAsset } from "../core/chibiAsset.ts";
 import { WorkerClient } from "../core/rpc.ts";
-import type { ChatMessage, GenerateOptions, LlmEngine, OnProgress } from "../core/types.ts";
+import type { ChatMessage, GenerateOptions, LlmEngine, OnStatus } from "../core/types.ts";
 
 export class ChibiLlm implements LlmEngine {
   private client?: WorkerClient;
@@ -10,11 +12,15 @@ export class ChibiLlm implements LlmEngine {
     this.model = model;
   }
 
-  async load(onProgress?: OnProgress) {
-    onProgress?.({ note: "chibi-llm (71 MB)" });
+  assets() {
+    return [chibiAsset(this.model)];
+  }
+
+  async load(onStatus?: OnStatus) {
+    await download(this.assets());
+    onStatus?.("WASM 초기화");
     this.client = new WorkerClient(new Worker(new URL("./chibi.worker.ts", import.meta.url), { type: "module" }));
-    await this.client.call("load", { model: this.model });
-    onProgress?.({ ratio: 1, note: "ready (CPU)" });
+    await this.client.call("load", { asset: this.assets()[0] });
   }
 
   /** The system message is used as the character card. */
