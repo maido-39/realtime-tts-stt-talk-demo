@@ -161,13 +161,43 @@ export function prepareReference(audio: Float32Array): Float32Array {
   return out;
 }
 
-export async function encodeSpeaker(ort: Ort, dacEncoder: any, speaker: any, audio: Float32Array): Promise<Speaker> {
-  const wav = prepareReference(audio);
-  const { latent } = await dacEncoder.run({ wav: new ort.Tensor("float32", wav, [1, 1, wav.length]) });
-  const patches = Math.floor(latent.dims[1] / PATCH);
-  if (!patches) throw new Error("레퍼런스 음성이 너무 짧습니다.");
-  // Four consecutive frames become one token; memory layout is already right.
-  const patched = (latent.data as Float32Array).slice(0, patches * PATCH * LATENT);
+/** 30 s of latent frames. */
+const MAX_REFERENCE_FRAMES = 750;
+
+/**
+ * One voice from one or more recordings, as upstream does it: each is normalised and encoded on its own,
+ * the latents are joined in order and cut to the cap.
+ */
+export async function encodeSpeaker(
+  ort: Ort,
+  dacEncoder: any,
+  speaker: any,
+  recordings: Float32Array[],
+  onStep: (done: number, total: number) => void = () => {},
+): Promise<Speaker> {
+  const latents: Float32Array[] = [];
+  let frames = 0;
+  for (const [i, recording] of recordings.entries()) {
+    if (frames >= MAX_REFERENCE_FRAMES) break;
+    onStep(i, recordings.length);
+    const audio = recording.subarray(0, (MAX_REFERENCE_FRAMES - frames) * HOP);
+    // A silent recording, or one under a quarter second, says nothing about the voice.
+    if (audio.length < SAMPLE_RATE / 4 || !Number.isFinite(loudness(audio))) continue;
+    const wav = prepareReference(audio);
+    const { latent } = await dacEncoder.run({ wav: new ort.Tensor("float32", wav, [1, 1, wav.length]) });
+    latents.push(Float32Array.from(latent.data as Float32Array));
+    frames += latent.dims[1];
+  }
+  const patches = Math.floor(Math.min(frames, MAX_REFERENCE_FRAMES) / PATCH);
+  if (!patches) throw new Error("레퍼런스 음성이 너무 짧거나 소리가 없습니다.");
+  // Four consecutive frames become one token; the joined memory layout is already right.
+  const patched = new Float32Array(patches * PATCH * LATENT);
+  let at = 0;
+  for (const latent of latents) {
+    const part = latent.subarray(0, patched.length - at);
+    patched.set(part, at);
+    at += part.length;
+  }
   const out = await speaker.run({
     patched: new ort.Tensor("float32", patched, [1, patches, PATCH * LATENT]),
     mask: new ort.Tensor("bool", new Uint8Array(patches).fill(1), [1, patches]),

@@ -27,6 +27,8 @@ const FILES: Record<string, number> = {
 
 const MAX_REFERENCE_SECONDS = 30;
 
+export type EncodedVoice = { state: Float32Array; length: number };
+
 export interface IrodoriConfig {
   /** Where ort-wasm-simd-threaded.asyncify.{mjs,wasm} are served, and their sizes. */
   ortBase: string;
@@ -47,8 +49,7 @@ async function decode48k(file: Blob): Promise<Float32Array> {
     void context.close();
   }
   const seconds = Math.min(MAX_REFERENCE_SECONDS, decoded.duration);
-  if (seconds < 1) throw new Error("레퍼런스 음성은 1초 이상이어야 합니다.");
-  const offline = new OfflineAudioContext(1, Math.floor(seconds * 48000), 48000);
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.floor(seconds * 48000)), 48000);
   const source = offline.createBufferSource();
   source.buffer = decoded;
   source.connect(offline.destination);
@@ -87,11 +88,32 @@ export class IrodoriTts implements TtsEngine {
     );
   }
 
-  /** The voice to speak in: 3 to 30 seconds of one speaker. Call after load, and again to change it. */
-  async setReference(file: Blob, onStatus?: OnStatus) {
+  /**
+   * The voice to speak in: one or more recordings of one speaker, 30 seconds in total are used.
+   * Call after load, and again to change it.
+   */
+  async setReference(files: Blob[], onStatus?: OnStatus): Promise<EncodedVoice> {
     if (!this.client) throw new Error("TTS is not loaded");
-    const audio = await decode48k(file);
-    await this.client.call("reference", { audio }, { onEvent: (_, note) => onStatus?.(note), transfer: [audio.buffer] });
+    const recordings: Float32Array[] = [];
+    let seconds = 0;
+    for (const file of files) {
+      if (seconds >= MAX_REFERENCE_SECONDS) break;
+      onStatus?.(`파일 읽는 중 ${recordings.length + 1}/${files.length}`);
+      const audio = await decode48k(file);
+      seconds += audio.length / 48000;
+      recordings.push(audio);
+    }
+    if (seconds < 1) throw new Error("레퍼런스 음성은 모두 합쳐 1초 이상이어야 합니다.");
+    return this.client.call<EncodedVoice>("reference", { recordings }, {
+      onEvent: (_, note) => onStatus?.(note),
+      transfer: recordings.map((r) => r.buffer),
+    });
+  }
+
+  /** A voice that [setReference] returned earlier, without analysing the files again. */
+  async useVoice(voice: EncodedVoice) {
+    if (!this.client) throw new Error("TTS is not loaded");
+    await this.client.call("useVoice", { voice });
   }
 
   synthesize(text: string, onStep?: OnStep): Promise<Speech> {

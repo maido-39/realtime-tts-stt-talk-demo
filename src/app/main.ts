@@ -1,5 +1,5 @@
 import {
-  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
+  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, listVoiceSets, saveVoiceSet, deleteVoiceSet, type VoiceSet, type EncodedVoice, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
   type Asset, type Engine, type LlmEngine, type State, type SttEngine, type Timings, type TtsEngine,
 } from "../kit/index.ts";
 
@@ -43,9 +43,11 @@ const LLMS: Record<string, () => LlmEngine | undefined> = {
 const params = new URLSearchParams(location.search);
 const makeStt = (): SttEngine =>
   sttSelect.value === "chibi" ? new ChibiStt() : new SenseVoiceStt({ ...ort, language: sttSelect.value === "sv-ko" ? "ko" : "auto" });
+// Voices in one list: the built-in ones, the saved presets ("preset:<id>"), and "irodori" to make a new preset.
+const usesIrodori = () => ttsSelect.value === "irodori" || ttsSelect.value.startsWith("preset:");
 const makeTts = (): TtsEngine =>
   // ?ep=wasm is for testing on machines without a GPU.
-  ttsSelect.value === "irodori" ? new IrodoriTts({ ...ort, ep: params.get("ep") === "wasm" ? "wasm" : "webgpu" }) :
+  usesIrodori() ? new IrodoriTts({ ...ort, ep: params.get("ep") === "wasm" ? "wasm" : "webgpu" }) :
   ttsSelect.value === "chibi" ? new ChibiTts() : new KoyoriTts(asset("vendor/koyori/koyori-core.js"), __SIZES__.koyori);
 
 const ASSISTANT = "あなたは親しい話し相手です。相手が韓国語で話しても、必ず日本語の話し言葉で、一文か二文で短く答えてください。記号、絵文字、箇条書きは使わないでください。";
@@ -73,28 +75,98 @@ const ready = (async () => {
   const gpu = await detectGpu().catch(() => ({ device: "wasm" as const, dtype: "q4" as const }));
   hasGpu = gpu.device === "webgpu";
   $("env").textContent = hasGpu ? `GPU 사용 가능 (WebGPU, ${gpu.dtype})` : "GPU 사용 불가 (WebGPU 없음) · CPU로 실행";
-  ttsSelect.querySelector<HTMLOptionElement>('[value="irodori"]')!.disabled = !hasGpu && params.get("ep") !== "wasm";
   llmSelect.value = params.get("llm") ?? localStorage.getItem("talk:llm") ?? (hasGpu ? "lfm-1.2b" : "chibi");
   sttSelect.value = params.get("stt") ?? localStorage.getItem("talk:stt") ?? "sv";
   if (!sttSelect.value) sttSelect.value = "sv";
-  ttsSelect.value = params.get("tts") ?? localStorage.getItem("talk:tts") ?? "koyori";
   // The LFM2.5 models use operators that only exist on WebGPU, so without it they cannot even be opened.
   for (const option of llmSelect.options) option.disabled = !hasGpu && option.value.startsWith("lfm");
   if (!llmSelect.value || llmSelect.selectedOptions[0].disabled) llmSelect.value = "chibi";
-  if (!ttsSelect.value || ttsSelect.selectedOptions[0].disabled) ttsSelect.value = "koyori";
+  // The voice chosen last time, presets included, is chosen again.
+  await showVoices(params.get("tts") ?? localStorage.getItem("talk:tts") ?? "koyori");
   await makePlan();
 })();
 
-/** Irodori needs a voice and the promise that it may be used. */
-function checkReference() {
-  const needed = ttsSelect.value === "irodori";
-  $("refbox").hidden = !needed;
-  button("load").disabled = needed && !(input("ref").files?.length && input("consent").checked);
+// ---- voices ----------------------------------------------------------------
+
+let sets: VoiceSet[] = [];
+const chosenSet = () => sets.find((s) => `preset:${s.id}` === ttsSelect.value);
+
+async function showVoices(select: string) {
+  sets = (await listVoiceSets().catch(() => [])).sort((a, b) => a.name.localeCompare(b.name));
+  const group = (label: string, options: HTMLOptionElement[]) => {
+    const element = document.createElement("optgroup");
+    element.label = label;
+    element.append(...options);
+    return element;
+  };
+  const canRun = hasGpu || params.get("ep") === "wasm";
+  const presets = sets.map((s) => new Option(`${s.name} (파일 ${s.files.length}개)`, `preset:${s.id}`));
+  presets.push(new Option("+ 파일로 새 프리셋 만들기", "irodori"));
+  for (const option of presets) option.disabled = !canRun;
+  ttsSelect.replaceChildren(
+    group("내장 목소리", [new Option("Koyori-TTS Nano", "koyori"), new Option("chibi-tts", "chibi")]),
+    group(canRun ? "내 프리셋 (Irodori, 1.8 GB)" : "내 프리셋 (Irodori, WebGPU 필요)", presets),
+  );
+  ttsSelect.value = select;
+  if (!ttsSelect.value || ttsSelect.selectedOptions[0].disabled) ttsSelect.value = "koyori";
 }
-input("ref").onchange = input("consent").onchange = checkReference;
+
+/** Shows what belongs to the chosen voice; a preset must exist before Irodori can load. */
+function checkVoice() {
+  const set = chosenSet();
+  $("newpreset").hidden = ttsSelect.value !== "irodori";
+  $("preset").hidden = !set;
+  button("load").disabled = ttsSelect.value === "irodori";
+  $("setfiles").replaceChildren(
+    ...(set?.files ?? []).map((f) => {
+      const item = document.createElement("li");
+      item.textContent = `${f.name} · ${mb(f.blob.size)}`;
+      return item;
+    }),
+  );
+}
+
+input("consent").onchange = () => (input("ref").disabled = !input("consent").checked);
+input("ref").disabled = true;
+const picked = (id: string) => [...(input(id).files ?? [])].map((f) => ({ name: f.name, blob: f }));
+async function savePreset(set: VoiceSet) {
+  await saveVoiceSet(set);
+  await showVoices(`preset:${set.id}`);
+  await makePlan();
+}
+input("ref").onchange = async () => {
+  const files = picked("ref");
+  if (!files.length) return;
+  const name = input("setname").value.trim() || files[0].name.replace(/\.[^.]+$/, "");
+  await savePreset({ id: crypto.randomUUID(), name, files }).catch(showError);
+  input("ref").value = input("setname").value = "";
+  input("consent").checked = false;
+  input("ref").disabled = true;
+};
+input("refadd").onchange = async () => {
+  const set = chosenSet();
+  if (!set) return;
+  await savePreset({ id: set.id, name: set.name, files: [...set.files, ...picked("refadd")] }).catch(showError);
+  input("refadd").value = "";
+};
+button("setdelete").onclick = async () => {
+  const set = chosenSet();
+  if (!set || !confirm(`"${set.name}" 프리셋과 그 안의 파일 ${set.files.length}개를 지울까요?`)) return;
+  await deleteVoiceSet(set.id).catch(showError);
+  await showVoices("koyori");
+  await makePlan();
+};
+
+/** Analyses a preset's files the first time, and uses the saved result afterwards. */
+async function applyPreset(tts: IrodoriTts, set: VoiceSet, onStatus: (note: string) => void) {
+  if (set.voice) return tts.useVoice(set.voice);
+  const voice: EncodedVoice = await tts.setReference(set.files.map((f) => f.blob), onStatus);
+  set.voice = voice;
+  await saveVoiceSet(set);
+}
 
 async function makePlan() {
-  checkReference();
+  checkVoice();
   const engines: [string, Engine | undefined][] = [
     ["음성 인식", makeStt()],
     ["대답 생성", LLMS[llmSelect.value]()],
@@ -203,7 +275,7 @@ button("load").onclick = async () => {
       show();
       ticker = window.setInterval(show, 100);
       await engine.load((n) => (note = n));
-      if (engine instanceof IrodoriTts) await engine.setReference(input("ref").files![0], (n) => (note = n));
+      if (engine instanceof IrodoriTts) await applyPreset(engine, chosenSet()!, (n) => (note = n));
       clearInterval(ticker);
       status(i, `준비됨 (${seconds(performance.now() - started)})`);
     }
@@ -357,18 +429,24 @@ function openTalk() {
   }, null, 1), button("copy"));
 
   $("voicebox").hidden = !(tts instanceof IrodoriTts);
-  input("ref2").onchange = async () => {
-    const file = input("ref2").files?.[0];
-    if (!file || !(tts instanceof IrodoriTts)) return;
-    input("ref2").disabled = true;
+  const swap = $<HTMLSelectElement>("swap");
+  swap.replaceChildren(...sets.map((s) => new Option(s.name, s.id)));
+  swap.value = chosenSet()?.id ?? "";
+  button("setapply").onclick = async () => {
+    const set = sets.find((s) => s.id === swap.value);
+    if (!set || !(tts instanceof IrodoriTts)) return;
+    button("setapply").disabled = true;
     conversation.interrupt();
     try {
-      await tts.setReference(file, (n) => ($("refstate").textContent = n));
-      $("refstate").textContent = `${file.name} 목소리로 바꿨습니다.`;
+      await applyPreset(tts, set, (n) => ($("refstate").textContent = n));
+      ttsSelect.value = `preset:${set.id}`;
+      localStorage.setItem("talk:tts", ttsSelect.value);
+      $("refstate").textContent = `"${set.name}" 목소리로 바꿨습니다.`;
     } catch (error) {
+      $("refstate").textContent = "바꾸지 못했습니다.";
       showError(error);
     } finally {
-      input("ref2").disabled = false;
+      button("setapply").disabled = false;
     }
   };
 
