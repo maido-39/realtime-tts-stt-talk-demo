@@ -1,5 +1,5 @@
 // Manual end-to-end check with the real model (1.8 GB, CPU, slow):
-//   node test/irodori.e2e.mjs <model dir> <reference.wav> <out dir>
+//   node test/irodori.e2e.mjs <model dir> <reference.wav[,more.wav]> <out dir>
 // onnxruntime-node comes with @huggingface/transformers.
 import { readFileSync, writeFileSync } from "node:fs";
 import ort from "onnxruntime-node";
@@ -32,7 +32,7 @@ export function writeWav(path, audio, rate) {
 
 const tokenizer = new TextEncoderInput(json("tokenizer_text.json"), json("tokenizer_config.json"), json("forced_splits.json"));
 let t = Date.now();
-const speaker = await encodeSpeaker(ort, await open("shared/dac_encoder"), await open("shared/speaker"), readWav(refPath));
+const speaker = await encodeSpeaker(ort, await open("shared/dac_encoder"), await open("shared/speaker"), refPath.split(",").map(readWav));
 console.log("speaker", speaker.length, "tokens", Date.now() - t, "ms");
 const sessions = {
   encoder: await open("shared/encoder"), duration: await open("shared/duration"),

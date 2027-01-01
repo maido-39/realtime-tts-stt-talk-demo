@@ -32,13 +32,21 @@
       <select id="tts">
         <option value="koyori">Koyori-TTS Nano</option>
         <option value="chibi">chibi-tts</option>
-        <option value="irodori">Irodori — 레퍼런스 음성의 목소리 (1.8 GB, GPU 필요)</option>
       </select>
-      <div id="refbox" hidden>
-        <label for="ref">레퍼런스 음성 (한 사람이 말하는 3–30초)</label>
-        <input type="file" id="ref" accept="audio/*,video/*" />
+      <div id="newpreset" hidden>
         <label class="check"><input type="checkbox" id="consent" /> 내 목소리이거나, 본인에게 허락받은 목소리입니다</label>
-        <p class="hint">파일은 이 기기 안에서만 처리합니다. 폰에서는 한 문장 만드는 데 수 초 이상 걸릴 수 있고 메모리가 부족할 수 있습니다.</p>
+        <label for="setname">프리셋 이름 (비우면 첫 파일 이름)</label>
+        <input id="setname" autocomplete="off" />
+        <label for="ref">한 사람의 녹음 파일 (여러 개를 한 번에 고를 수 있음)</label>
+        <input type="file" id="ref" accept="audio/*,video/*" multiple />
+        <p class="hint">파일은 이 기기 안에만 저장합니다. 모두 합쳐 앞의 30초를 씁니다.</p>
+      </div>
+      <div id="preset" hidden>
+        <ul id="setfiles" class="num"></ul>
+        <label for="refadd">이 프리셋에 파일 더 넣기</label>
+        <input type="file" id="refadd" accept="audio/*,video/*" multiple />
+        <button type="button" id="setdelete" class="link">이 프리셋 삭제</button>
+        <p class="hint">폰에서는 한 문장 만드는 데 수 초 이상 걸릴 수 있고 메모리가 부족할 수 있습니다.</p>
       </div>
       <p id="warning" class="warning" hidden></p>
 
@@ -101,9 +109,10 @@
       </details>
 
       <details id="voicebox" hidden>
-        <summary>레퍼런스 음성 바꾸기</summary>
-        <input type="file" id="ref2" accept="audio/*,video/*" />
-        <p id="refstate" class="num">본인 목소리나 허락받은 목소리만 넣으세요.</p>
+        <summary>다른 프리셋으로 바꾸기</summary>
+        <select id="swap"></select>
+        <button type="button" id="setapply">이 목소리로 바꾸기</button>
+        <p id="refstate" class="num"></p>
       </details>
 
       <details>

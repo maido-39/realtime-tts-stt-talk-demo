@@ -41,17 +41,23 @@ serve({
     }
     sessions = opened;
   },
-  async reference({ audio }, emit) {
+  async reference({ recordings }, emit) {
     // The two reference encoders are only needed here, so their memory is given back afterwards.
     emit("status", "레퍼런스 음성 분석 중");
     const dac = await open("dac_encoder");
     const encoder = await open("speaker");
     try {
-      speaker = await encodeSpeaker(ort, dac, encoder, audio);
+      speaker = await encodeSpeaker(ort, dac, encoder, recordings, (i, n) =>
+        emit("status", `레퍼런스 음성 분석 중 ${i + 1}/${n}`),
+      );
     } finally {
       await dac.release();
       await encoder.release();
     }
+    return speaker;
+  },
+  async useVoice({ voice }) {
+    speaker = voice;
   },
   async synthesize({ text }, emit) {
     if (!speaker) throw new Error("레퍼런스 음성을 먼저 넣어 주세요.");
