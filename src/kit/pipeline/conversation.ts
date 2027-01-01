@@ -32,6 +32,7 @@ export interface Activity {
   tokensPerSecond: number;
   chunksQueued: number;
   chunksSpoken: number;
+  ttsStep?: { done: number; total: number; label: string };
   played: number;
   playTotal: number;
 }
@@ -39,6 +40,7 @@ export interface Activity {
 const blank = () => ({
   sttDone: false, sttSince: undefined as number | undefined, llmSince: undefined as number | undefined,
   llmDone: false, tokens: 0, firstAt: 0, lastAt: 0, chunksQueued: 0, chunksSpoken: 0,
+  ttsStep: undefined as { done: number; total: number; label: string } | undefined,
 });
 
 export interface ConversationEvents {
@@ -47,6 +49,8 @@ export interface ConversationEvents {
   partial?(text: string): void;
   user?(text: string): void;
   reply?(textSoFar: string): void;
+  /** Text handed to speak(), as it starts. */
+  readOut?(text: string): void;
   timings?(t: Timings): void;
   error?(error: Error): void;
 }
@@ -128,6 +132,14 @@ export class Conversation {
     await this.respond(text, performance.now(), {});
   }
 
+  /** Reads the text aloud as it is, without the LLM. */
+  async speak(text: string) {
+    await this.player.unlock();
+    this.interrupt();
+    this.now = blank();
+    await this.respond(text, performance.now(), {}, new AbortController(), true);
+  }
+
   /** Stops the current reply. */
   interrupt() {
     this.turn?.abort();
@@ -203,11 +215,13 @@ export class Conversation {
     }
   }
 
-  private async respond(text: string, ended: number, timings: Timings, turn = new AbortController()) {
+  private async respond(text: string, ended: number, timings: Timings, turn = new AbortController(), readOnly = false) {
     this.turn = turn;
     const { signal } = turn;
-    const { llm, tts, events } = this.config;
-    events?.user?.(text);
+    const { tts, events } = this.config;
+    const llm = readOnly ? undefined : this.config.llm;
+    if (readOnly) events?.readOut?.(text);
+    else events?.user?.(text);
     this.set("thinking");
 
     let speech = Promise.resolve();
@@ -220,14 +234,15 @@ export class Conversation {
         .then(async () => {
           if (signal.aborted) return;
           const before = performance.now();
-          const clip = await tts.synthesize(chunk);
+          const clip = await tts.synthesize(chunk, (done, total, label) => (now.ttsStep = { done, total, label }));
+          now.ttsStep = undefined;
           if (signal.aborted) return;
           const first = timings.ttsFirst === undefined;
           const wait = this.player.play(clip);
           if (first) {
             timings.ttsFirst = performance.now() - before;
             timings.total = performance.now() + wait * 1000 - ended;
-            events?.timings?.(timings);
+            if (!readOnly) events?.timings?.(timings);
           }
           now.chunksSpoken++;
           this.set("speaking");
@@ -257,12 +272,14 @@ export class Conversation {
         ];
         await llm.generate(messages, { onToken, signal });
       } else {
-        onToken(text);
+        // Reading aloud, or echo mode: no model in between.
+        if (readOnly) chunker.push(text);
+        else onToken(text);
       }
       if (signal.aborted) return;
       now.llmDone = true;
       chunker.flush();
-      this.history = [...this.history, asked, { role: "assistant" as const, content: reply }].slice(-HISTORY);
+      if (!readOnly) this.history = [...this.history, asked, { role: "assistant" as const, content: reply }].slice(-HISTORY);
       await speech;
       if (failure) throw failure;
       if (signal.aborted) return;

@@ -5,6 +5,7 @@ export { transcribeFile, decodeMono16k, type FileProgress } from "./stt/file.ts"
 export { TransformersLlm, detectGpu } from "./llm/transformers.ts";
 export { ChibiLlm } from "./llm/chibi.ts";
 export { KoyoriTts, ChibiTts } from "./tts/index.ts";
+export { IrodoriTts, type IrodoriConfig } from "./tts/irodori/index.ts";
 export { Mic, SAMPLE_RATE } from "./audio/mic.ts";
 export { EnergyVad } from "./audio/vad.ts";
 export { Player } from "./audio/player.ts";

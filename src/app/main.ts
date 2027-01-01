@@ -1,5 +1,5 @@
 import {
-  ChibiLlm, ChibiStt, ChibiTts, Conversation, KoyoriTts, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
+  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, KoyoriTts, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
   type Asset, type Engine, type LlmEngine, type State, type SttEngine, type Timings, type TtsEngine,
 } from "../kit/index.ts";
 
@@ -39,7 +39,10 @@ const LLMS: Record<string, () => LlmEngine | undefined> = {
   chibi: () => new ChibiLlm(),
   none: () => undefined,
 };
+const params = new URLSearchParams(location.search);
 const makeTts = (): TtsEngine =>
+  // ?ep=wasm is for testing on machines without a GPU.
+  ttsSelect.value === "irodori" ? new IrodoriTts({ ...ort, ep: params.get("ep") === "wasm" ? "wasm" : "webgpu" }) :
   ttsSelect.value === "chibi" ? new ChibiTts() : new KoyoriTts(asset("vendor/koyori/koyori-core.js"), __SIZES__.koyori);
 
 const ASSISTANT = "あなたは親しい話し相手です。日本語の話し言葉で、一文か二文で短く答えてください。記号、絵文字、箇条書きは使わないでください。";
@@ -67,15 +70,24 @@ const ready = (async () => {
   const gpu = await detectGpu().catch(() => ({ device: "wasm" as const, dtype: "q4" as const }));
   hasGpu = gpu.device === "webgpu";
   $("env").textContent = hasGpu ? `GPU 사용 가능 (WebGPU, ${gpu.dtype})` : "GPU 사용 불가 (WebGPU 없음) · CPU로 실행";
-  const params = new URLSearchParams(location.search);
+  ttsSelect.querySelector<HTMLOptionElement>('[value="irodori"]')!.disabled = !hasGpu && params.get("ep") !== "wasm";
   llmSelect.value = params.get("llm") ?? localStorage.getItem("talk:llm") ?? (hasGpu ? "lfm-1.2b" : "chibi");
   ttsSelect.value = params.get("tts") ?? localStorage.getItem("talk:tts") ?? "koyori";
   if (!llmSelect.value) llmSelect.value = "chibi";
-  if (!ttsSelect.value) ttsSelect.value = "koyori";
+  if (!ttsSelect.value || ttsSelect.selectedOptions[0].disabled) ttsSelect.value = "koyori";
   await makePlan();
 })();
 
+/** Irodori needs a voice and the promise that it may be used. */
+function checkReference() {
+  const needed = ttsSelect.value === "irodori";
+  $("refbox").hidden = !needed;
+  button("load").disabled = needed && !(input("ref").files?.length && input("consent").checked);
+}
+input("ref").onchange = input("consent").onchange = checkReference;
+
 async function makePlan() {
+  checkReference();
   const engines: [string, Engine | undefined][] = [
     ["음성 인식", new ChibiStt()],
     ["대답 생성", LLMS[llmSelect.value]()],
@@ -180,6 +192,7 @@ button("load").onclick = async () => {
       show();
       ticker = window.setInterval(show, 100);
       await engine.load((n) => (note = n));
+      if (engine instanceof IrodoriTts) await engine.setReference(input("ref").files![0], (n) => (note = n));
       clearInterval(ticker);
       status(i, `준비됨 (${seconds(performance.now() - started)})`);
     }
@@ -215,14 +228,14 @@ async function keepAwake(on: boolean) {
   } catch { /* not fatal */ }
 }
 
-function line(who: "user" | "assistant", text: string, partial = false) {
+function line(who: "user" | "assistant" | "read", text: string, partial = false) {
   let last = log.lastElementChild as HTMLLIElement | null;
   const reuse = last?.dataset.who === who && (who === "assistant" || last.classList.contains("partial"));
   if (!reuse) {
     last = log.appendChild(document.createElement("li"));
     last.dataset.who = who;
     last.innerHTML = '<span></span><p lang="ja"></p>';
-    last.firstElementChild!.textContent = who === "user" ? "나" : "상대";
+    last.firstElementChild!.textContent = who === "user" ? "나" : who === "read" ? "읽기" : "상대";
   }
   last!.classList.toggle("partial", partial);
   last!.querySelector("p")!.textContent = text;
@@ -276,6 +289,10 @@ function openTalk() {
         if (turns.length) turns.at(-1)!.reply = text;
         line("assistant", text);
       },
+      readOut: (text) => {
+        timings = {};
+        line("read", text);
+      },
       timings: (t) => {
         timings = t;
         if (turns.length) turns.at(-1)!.timings = { ...t };
@@ -327,6 +344,22 @@ function openTalk() {
     silenceMs: conversation.vad.silenceMs, turns, errors,
   }, null, 1), button("copy"));
 
+  $("voicebox").hidden = !(tts instanceof IrodoriTts);
+  input("ref2").onchange = async () => {
+    const file = input("ref2").files?.[0];
+    if (!file || !(tts instanceof IrodoriTts)) return;
+    input("ref2").disabled = true;
+    conversation.interrupt();
+    try {
+      await tts.setReference(file, (n) => ($("refstate").textContent = n));
+      $("refstate").textContent = `${file.name} 목소리로 바꿨습니다.`;
+    } catch (error) {
+      showError(error);
+    } finally {
+      input("ref2").disabled = false;
+    }
+  };
+
   $("setup").hidden = true;
   $("talk").hidden = false;
   requestAnimationFrame(draw);
@@ -367,8 +400,10 @@ function draw() {
     llmRunning);
 
   const synthesizing = a.chunksSpoken < a.chunksQueued && (state === "thinking" || state === "speaking");
-  row("tts", a.chunksQueued ? a.chunksSpoken / a.chunksQueued : 0,
-    a.chunksQueued ? `${a.chunksSpoken} / ${a.chunksQueued} 문장 조각` : "", synthesizing);
+  const step = synthesizing ? a.ttsStep : undefined;
+  row("tts", a.chunksQueued ? (a.chunksSpoken + (step ? step.done / step.total : 0)) / a.chunksQueued : 0,
+    step ? `${a.chunksSpoken + 1}/${a.chunksQueued} · ${step.label}` : a.chunksQueued ? `${a.chunksSpoken} / ${a.chunksQueued} 문장 조각` : "",
+    synthesizing);
 
   row("play", a.playTotal ? a.played / a.playTotal : 0,
     a.playTotal ? `${a.played.toFixed(1)} / ${a.playTotal.toFixed(1)}초` : "", a.playTotal > 0);
@@ -398,6 +433,12 @@ button("mic").onclick = async () => {
   } finally {
     mic.disabled = false;
   }
+};
+button("readout").onclick = () => {
+  const text = input("text").value.trim();
+  if (!text) return;
+  $("error").hidden = true;
+  void conversation.speak(text).catch(showError);
 };
 button("interrupt").onclick = () => conversation.interrupt();
 button("clear").onclick = () => {

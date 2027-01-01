@@ -55,3 +55,5 @@ footer a { color: inherit; }
 #talk .row button { white-space: nowrap; padding-inline: 8px; }
 details textarea, details input[type=file] { width: 100%; }
 details > .row { margin-top: 6px; }
+#refbox { display: flex; flex-direction: column; gap: 6px; border-left: 3px solid var(--line); padding-left: 10px; }
+.hint { color: var(--dim); font-size: 12px; }

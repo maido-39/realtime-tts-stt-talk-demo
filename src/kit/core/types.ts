@@ -6,6 +6,8 @@ import type { Asset } from "./assets.ts";
 /** What an engine is doing right now, for display. */
 export type OnStatus = (note: string) => void;
 
+export type OnStep = (done: number, total: number, label: string) => void;
+
 export interface Engine {
   /** The files to download, with exact sizes, so an app can show one total before loading. */
   assets(): Asset[];
@@ -56,5 +58,6 @@ export interface Speech {
 }
 
 export interface TtsEngine extends Engine {
-  synthesize(text: string): Promise<Speech>;
+  /** Slow engines report their inner steps. */
+  synthesize(text: string, onStep?: OnStep): Promise<Speech>;
 }

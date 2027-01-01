@@ -26,7 +26,14 @@
       <select id="tts">
         <option value="koyori">Koyori-TTS Nano</option>
         <option value="chibi">chibi-tts</option>
+        <option value="irodori">Irodori — 레퍼런스 음성의 목소리 (1.8 GB, GPU 필요)</option>
       </select>
+      <div id="refbox" hidden>
+        <label for="ref">레퍼런스 음성 (한 사람이 말하는 3–30초)</label>
+        <input type="file" id="ref" accept="audio/*,video/*" />
+        <label class="check"><input type="checkbox" id="consent" /> 내 목소리이거나, 본인에게 허락받은 목소리입니다</label>
+        <p class="hint">파일은 이 기기 안에서만 처리합니다. 폰에서는 한 문장 만드는 데 수 초 이상 걸릴 수 있고 메모리가 부족할 수 있습니다.</p>
+      </div>
       <p id="warning" class="warning" hidden></p>
 
       <table id="plan">
@@ -72,6 +79,7 @@
       <form id="typed" class="row">
         <input id="text" lang="ja" placeholder="일본어로 입력해서 시험" autocomplete="off" />
         <button>보내기</button>
+        <button type="button" id="readout">그대로 읽기</button>
       </form>
 
       <details id="filebox">
@@ -84,6 +92,12 @@
           <button id="filecopy">글 복사</button>
           <button id="filestop" disabled>받아쓰기 중단</button>
         </div>
+      </details>
+
+      <details id="voicebox" hidden>
+        <summary>레퍼런스 음성 바꾸기</summary>
+        <input type="file" id="ref2" accept="audio/*,video/*" />
+        <p id="refstate" class="num">본인 목소리나 허락받은 목소리만 넣으세요.</p>
       </details>
 
       <details>

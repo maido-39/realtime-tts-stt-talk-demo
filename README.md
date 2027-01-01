@@ -9,6 +9,16 @@
 | LLM (기본) | [LFM2.5-1.2B-JP-202606](https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-ONNX) | 744 MB | **WebGPU** |
 | LLM (가벼움) | LFM2.5-350M / chibi-llm | 255 MB / 71 MB | WebGPU / WASM |
 | TTS | [Koyori-TTS Nano](https://github.com/yossy79/Koyori-TTS-Nano) / chibi-tts | 1.6 MB / 10 MB | WASM |
+| TTS (목소리 복제) | [Irodori-TTS v4.1 MF](https://github.com/Aratako/Irodori-TTS) ([ONNX](https://huggingface.co/ryusei-46/Irodori-TTS-v4.1-ONNX-WebGPU)) | 1.8 GB | **WebGPU** |
+
+## 레퍼런스 음성의 목소리로 말하기
+
+음성 합성에서 **Irodori**를 고르고, 한 사람이 말하는 3–30초 녹음을 넣고 확인란에 표시한 뒤 불러옵니다.
+대화 중에도 "레퍼런스 음성 바꾸기"로 교체할 수 있고, "그대로 읽기"는 LLM 없이 입력한 문장을 그 목소리로 읽습니다.
+
+- 본인 목소리이거나 본인에게 허락받은 목소리만 사용하세요. 모델 조건이 동의 없는 사칭을 금지합니다.
+- 1.8 GB를 받고 GPU 메모리를 많이 씁니다. LLM은 350M처럼 작은 것을 권합니다.
+- Koyori처럼 바로 대답하지 않습니다. 휴대폰에서는 문장마다 수 초 이상 예상해야 합니다(실측 전).
 
 ## 왜 네이티브 앱이 아니라 웹인가
 
@@ -50,7 +60,7 @@ src/kit/
   core/      SttEngine · LlmEngine · TtsEngine 인터페이스, Worker RPC
   stt/       ChibiStt
   llm/       TransformersLlm (WebGPU), ChibiLlm
-  tts/       KoyoriTts, ChibiTts
+  tts/       KoyoriTts, ChibiTts, IrodoriTts (irodori/core.ts는 Node에서도 동작)
   audio/     Mic, EnergyVad, Player
   pipeline/  Conversation, SentenceChunker
 ```
@@ -94,12 +104,17 @@ await llm.generate([{ role: "user", content: "こんにちは" }], { onToken: co
 - Chromium: 다운로드 강제 끊기 후 재시도, 취소·새로고침 후 이어받기, LFM2.5-350M(소프트웨어 WebGPU)
 - 말끝→첫 소리: chibi-llm + Koyori 약 0.8–1.5초(침묵 판정 0.6초 포함)
 
+Irodori는 Node(CPU)와 Chromium(소프트웨어 WebGPU)에서 생성한 음성을 chibi-asr-v2로 받아써 원문과 일치하는 것을 확인했습니다.
+목소리가 레퍼런스와 얼마나 닮았는지는 합성 음성을 레퍼런스로 썼기 때문에 평가하지 않았습니다.
+Node 확인: `node test/irodori.e2e.mjs <모델 폴더> <레퍼런스.wav> <출력 폴더>`
+
 **확인하지 못한 것:** 실제 휴대폰(Firefox Android 포함)의 속도·메모리·발열, `q4f16` WebGPU 경로, 실제 사람 목소리의 인식률, 스피커 에코.
 
 ## 라이선스
 
 - chibi-asr-v2, chibi-runtime: Apache-2.0
 - LFM2.5: [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-1.2B-JP-202606-ONNX/blob/main/LICENSE) — 연 매출 1,000만 달러 이상 조직의 상업 이용은 허용되지 않습니다.
+- Irodori-TTS: 코드·모델 MIT. 타인의 목소리를 동의 없이 복제·사칭하거나 허위 정보를 만드는 사용은 금지됩니다.
 - Koyori-TTS Nano: 모델·음성은 Apache-2.0이 아닌 [별도 조건](public/vendor/koyori/licenses.html)(Koyori Model License 2.0 / Voice Terms 1.0)입니다.
   `public/vendor/koyori/`는 upstream 브라우저 빌드(커밋 `0566ff1`)에서 가져온 것입니다.
   생성 음성을 재사용 소재로 배포하면 안 됩니다.
