@@ -1,11 +1,23 @@
 // Voice presets: reference recordings kept on the device under a name, together with the encoded voice,
 // so they are uploaded and analysed only once.
 
+import type { Range, Unit } from "./trim.ts";
+
+export interface VoiceFile {
+  name: string;
+  blob: Blob;
+  /** The parts to use, in seconds; all of it when absent. The file itself is never changed. */
+  keep?: Range[];
+  /** Length in seconds, and the recognised text units; filled in when first looked at. */
+  duration?: number;
+  units?: Unit[];
+}
+
 export interface VoiceSet {
   id: string;
   name: string;
-  files: { name: string; blob: Blob }[];
-  /** The encoded voice; dropped when the files change. */
+  files: VoiceFile[];
+  /** The encoded voice; dropped when the files or their kept parts change. */
   voice?: { state: Float32Array; length: number };
 }
 
@@ -26,4 +38,20 @@ function request<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => ID
 
 export const listVoiceSets = () => request<VoiceSet[]>("readonly", (s) => s.getAll());
 export const saveVoiceSet = (set: VoiceSet) => request("readwrite", (s) => s.put(set));
+
+/**
+ * Changes a saved preset: it is read and written back in one transaction, so that an object held by the
+ * page since earlier is never written over newer data (Firefox refuses to store the blobs of such a one).
+ */
+export function updateVoiceSet(id: string, change: (set: VoiceSet) => void) {
+  return request("readwrite", (store) => {
+    const read = store.get(id);
+    read.onsuccess = () => {
+      if (!read.result) return;
+      change(read.result);
+      store.put(read.result);
+    };
+    return read;
+  });
+}
 export const deleteVoiceSet = (id: string) => request("readwrite", (s) => s.delete(id));

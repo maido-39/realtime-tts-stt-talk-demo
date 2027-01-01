@@ -63,6 +63,25 @@ export class SenseVoiceStt implements SttEngine {
     await this.client.call("load", { model: assets[2], vocabulary: assets[3], ortBase: this.config.ortBase });
   }
 
+  /** Timed tokens of a whole recording (16 kHz), read in pieces; for cutting recordings by their text. */
+  async timedTokens(samples: Float32Array, onProgress: (done: number, total: number) => void = () => {}) {
+    const client = this.client;
+    if (!client) throw new Error("STT is not loaded");
+    const out: { text: string; time: number }[] = [];
+    let at = 0;
+    while (at < samples.length) {
+      const rest = samples.subarray(at);
+      const size = rest.length > MAX_PIECE ? quietest(rest) : rest.length;
+      onProgress(at / SAMPLE_RATE, samples.length / SAMPLE_RATE);
+      const found = await client.call<{ text: string; time: number }[]>("tokens", {
+        samples: rest.slice(0, size), language: this.config.language ?? "auto",
+      });
+      out.push(...found.map((t) => ({ text: t.text, time: t.time + at / SAMPLE_RATE })));
+      at += size;
+    }
+    return out;
+  }
+
   start(): SttSession {
     const client = this.client;
     if (!client) throw new Error("STT is not loaded");

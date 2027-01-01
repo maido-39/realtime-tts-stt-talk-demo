@@ -1,7 +1,8 @@
 import {
-  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, listVoiceSets, saveVoiceSet, deleteVoiceSet, type VoiceSet, type EncodedVoice, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
+  ChibiLlm, ChibiStt, ChibiTts, Conversation, IrodoriTts, listVoiceSets, saveVoiceSet, updateVoiceSet, deleteVoiceSet, type VoiceSet, type EncodedVoice, decode48k, keptSeconds, KoyoriTts, SenseVoiceStt, TransformersLlm, clearStored, detectGpu, download, storedBytes, transcribeFile,
   type Asset, type Engine, type LlmEngine, type State, type SttEngine, type Timings, type TtsEngine,
 } from "../kit/index.ts";
+import { drawMeter, Editor, keptTotal } from "./editor.ts";
 
 declare const __SIZES__: { ortMjs: number; ortWasm: number; koyori: number };
 
@@ -117,20 +118,53 @@ function checkVoice() {
   $("newpreset").hidden = ttsSelect.value !== "irodori";
   $("preset").hidden = !set;
   button("load").disabled = ttsSelect.value === "irodori";
+  showFiles(set);
+}
+
+/** The preset's files, each with its editor button, and how much of them will be used. */
+function showFiles(set: VoiceSet | undefined) {
   $("setfiles").replaceChildren(
-    ...(set?.files ?? []).map((f) => {
+    ...(set?.files ?? []).map((f, i) => {
       const item = document.createElement("li");
-      item.textContent = `${f.name} · ${mb(f.blob.size)}`;
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = "자르기";
+      edit.onclick = () => void editor.open(set!, i).catch(showError);
+      const length = f.duration === undefined ? "" : ` · ${keptSeconds(f.keep ?? [[0, f.duration]]).toFixed(1)}/${f.duration.toFixed(1)}초`;
+      item.append(`${f.name} · ${mb(f.blob.size)}${length} `, edit);
       return item;
     }),
   );
+  if (editor.setId !== set?.id) editor.close();
+  if (!set) return;
+  drawMeter($("setmeter"), keptTotal(set));
+  // Lengths not known yet are read once and kept with the preset.
+  const unknown = set.files.filter((f) => f.duration === undefined);
+  if (!unknown.length) return;
+  void (async () => {
+    for (const file of unknown) file.duration = await decode48k(file.blob).then((a) => a.length / 48000, () => 0);
+    await updateVoiceSet(set.id, (stored) => unknown.forEach((f) => (stored.files[set.files.indexOf(f)].duration = f.duration)));
+    if (chosenSet()?.id === set.id) showFiles(chosenSet());
+  })();
 }
 
-input("consent").onchange = () => (input("ref").disabled = !input("consent").checked);
-input("ref").disabled = true;
+const editor = new Editor({
+  stt: () => new SenseVoiceStt({ ...ort, language: "auto" }),
+  async saved(set, index) {
+    const { keep, duration, units } = set.files[index];
+    await updateVoiceSet(set.id, (stored) => {
+      Object.assign(stored.files[index], { keep, duration, units });
+      delete stored.voice; // analysed again from the kept parts at the next load
+    });
+    await showVoices(`preset:${set.id}`);
+    checkVoice();
+  },
+  error: showError,
+});
 const picked = (id: string) => [...(input(id).files ?? [])].map((f) => ({ name: f.name, blob: f }));
 async function savePreset(set: VoiceSet) {
   await saveVoiceSet(set);
+  localStorage.setItem("talk:tts", `preset:${set.id}`); // chosen again at the next visit
   await showVoices(`preset:${set.id}`);
   await makePlan();
 }
@@ -140,13 +174,16 @@ input("ref").onchange = async () => {
   const name = input("setname").value.trim() || files[0].name.replace(/\.[^.]+$/, "");
   await savePreset({ id: crypto.randomUUID(), name, files }).catch(showError);
   input("ref").value = input("setname").value = "";
-  input("consent").checked = false;
-  input("ref").disabled = true;
+  const saved = chosenSet();
+  if (saved) await editor.open(saved, 0).catch(showError);
 };
 input("refadd").onchange = async () => {
   const set = chosenSet();
   if (!set) return;
-  await savePreset({ id: set.id, name: set.name, files: [...set.files, ...picked("refadd")] }).catch(showError);
+  const files = picked("refadd");
+  await savePreset({ id: set.id, name: set.name, files: [...set.files, ...files] }).catch(showError);
+  const saved = chosenSet();
+  if (saved && files.length) await editor.open(saved, set.files.length).catch(showError);
   input("refadd").value = "";
 };
 button("setdelete").onclick = async () => {
@@ -160,9 +197,9 @@ button("setdelete").onclick = async () => {
 /** Analyses a preset's files the first time, and uses the saved result afterwards. */
 async function applyPreset(tts: IrodoriTts, set: VoiceSet, onStatus: (note: string) => void) {
   if (set.voice) return tts.useVoice(set.voice);
-  const voice: EncodedVoice = await tts.setReference(set.files.map((f) => f.blob), onStatus);
+  const voice: EncodedVoice = await tts.setReference(set.files, onStatus);
   set.voice = voice;
-  await saveVoiceSet(set);
+  await updateVoiceSet(set.id, (stored) => (stored.voice = voice));
 }
 
 async function makePlan() {

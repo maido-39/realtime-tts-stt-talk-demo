@@ -1,5 +1,6 @@
 // Speaks in the voice of a reference recording (Irodori-TTS v4.1 Small-MF, MIT). About 1.8 GB and WebGPU.
 // Only use a voice you have the right to use: the model's terms forbid cloning people without consent.
+import { applyKeep, MAX_REFERENCE_SECONDS, type Range } from "../../audio/trim.ts";
 import { download, type Asset } from "../../core/assets.ts";
 import { WorkerClient } from "../../core/rpc.ts";
 import type { OnStatus, OnStep, Speech, TtsEngine } from "../../core/types.ts";
@@ -25,7 +26,8 @@ const FILES: Record<string, number> = {
   "tokenizer/forced_splits.json": 1800,
 };
 
-const MAX_REFERENCE_SECONDS = 30;
+/** Longest file that is read; only the kept 30 seconds are used. */
+const MAX_FILE_SECONDS = 600;
 
 export type EncodedVoice = { state: Float32Array; length: number };
 
@@ -37,8 +39,8 @@ export interface IrodoriConfig {
   ep?: "webgpu" | "wasm";
 }
 
-/** Any audio file the browser decodes -> 48 kHz mono, at most 30 s. */
-async function decode48k(file: Blob): Promise<Float32Array> {
+/** Any audio file the browser decodes -> 48 kHz mono, at most ten minutes. */
+export async function decode48k(file: Blob): Promise<Float32Array> {
   const context = new AudioContext();
   let decoded: AudioBuffer;
   try {
@@ -48,7 +50,7 @@ async function decode48k(file: Blob): Promise<Float32Array> {
   } finally {
     void context.close();
   }
-  const seconds = Math.min(MAX_REFERENCE_SECONDS, decoded.duration);
+  const seconds = Math.min(MAX_FILE_SECONDS, decoded.duration);
   const offline = new OfflineAudioContext(1, Math.max(1, Math.floor(seconds * 48000)), 48000);
   const source = offline.createBufferSource();
   source.buffer = decoded;
@@ -92,14 +94,15 @@ export class IrodoriTts implements TtsEngine {
    * The voice to speak in: one or more recordings of one speaker, 30 seconds in total are used.
    * Call after load, and again to change it.
    */
-  async setReference(files: Blob[], onStatus?: OnStatus): Promise<EncodedVoice> {
+  async setReference(files: { blob: Blob; keep?: Range[] }[], onStatus?: OnStatus): Promise<EncodedVoice> {
     if (!this.client) throw new Error("TTS is not loaded");
     const recordings: Float32Array[] = [];
     let seconds = 0;
     for (const file of files) {
       if (seconds >= MAX_REFERENCE_SECONDS) break;
       onStatus?.(`파일 읽는 중 ${recordings.length + 1}/${files.length}`);
-      const audio = await decode48k(file);
+      let audio = applyKeep(await decode48k(file.blob), 48000, file.keep);
+      audio = audio.slice(0, Math.max(0, Math.round((MAX_REFERENCE_SECONDS - seconds) * 48000)));
       seconds += audio.length / 48000;
       recordings.push(audio);
     }
