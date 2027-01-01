@@ -44,41 +44,6 @@ class SenseVoiceStt(private val context: Context, private val dir: File) : SttEn
         }
     }
 
-    /**
-     * Timed tokens of a whole recording (16 kHz), for cutting it by its text. The NPU model takes 10 s at a
-     * time, so it is read in pieces of at most 9 s, split at a quiet point.
-     */
-    fun timedTokens(samples: FloatArray, onProgress: (Int, Int) -> Unit = { _, _ -> }): List<Token> {
-        val r = checkNotNull(recognizer) { "STT is not loaded" }
-        val out = ArrayList<Token>()
-        var at = 0
-        while (at < samples.size) {
-            if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            var end = samples.size
-            if (end - at > PIECE) end = at + (quietestAt(samples.copyOfRange(at, at + PIECE), 16000, 6.0, 9.0) * 16000).toInt()
-            onProgress(at / 16000, samples.size / 16000)
-            val stream = r.createStream()
-            try {
-                stream.acceptWaveform(samples.copyOfRange(at, end), 16000)
-                r.decode(stream)
-                val result = r.getResult(stream)
-                result.tokens.forEachIndexed { i, token ->
-                    val time = at / 16000.0 + (result.timestamps.getOrNull(i) ?: 0f)
-                    // A leading space marks the start of a word, as "▁" does.
-                    if (!token.startsWith("<|")) out.add(Token(token.replaceFirst(Regex("^ "), "▁"), time))
-                }
-            } finally {
-                stream.release()
-            }
-            at = end
-        }
-        return out
-    }
-
-    private companion object {
-        const val PIECE = 9 * 16000
-    }
-
     override fun close() {
         recognizer?.release()
         recognizer = null

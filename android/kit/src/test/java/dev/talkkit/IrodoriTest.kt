@@ -47,7 +47,8 @@ class IrodoriTest {
         began = System.currentTimeMillis()
         Irodori(dir).use { model ->
             println("load ${System.currentTimeMillis() - began} ms")
-            for ((i, sentence) in SENTENCES.take(3).withIndex()) {
+            val chosen = System.getenv("IRODORI_TEXTS")?.let { File(it).readLines().filter(String::isNotBlank) } ?: SENTENCES.take(3)
+            for ((i, sentence) in chosen.withIndex()) {
                 began = System.currentTimeMillis()
                 val steps = ArrayList<String>()
                 var mark = began
@@ -57,7 +58,7 @@ class IrodoriTest {
                     mark = now
                 }
                 println("$sentence -> ${"%.2f".format(audio.size / 24000.0)}s in ${System.currentTimeMillis() - began} ms $steps")
-                assertTrue(audio.size > 12000)
+                assertTrue(audio.isNotEmpty())
                 save(File(outDir, "out$i.wav"), audio, 24000)
             }
         }

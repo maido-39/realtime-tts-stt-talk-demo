@@ -84,7 +84,7 @@ class ScreenTest {
         assertTrue(presets.list().isEmpty())
     }
 
-    @Test fun editorCutsByDraggingAndByTextAndSaves() {
+    @Test fun editorSplitsAtPausesSwitchesAndNudgesAndSaves() {
         ReflectionHelpers.setStaticField(android.os.Build::class.java, "SOC_MODEL", "SM8650")
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val presets = dev.talkkit.VoicePresets(File(app.filesDir, "voices"))
@@ -93,57 +93,60 @@ class ScreenTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
 
         val editor = activity.editor
-        // 12 s: bursts of tone with pauses, standing in for speech.
-        editor.decode = { FloatArray(12 * 48000) { i -> if ((i / 48000.0) % 2.0 < 1.6) (0.5 * Math.sin(i * 0.03) * Math.abs(Math.sin(i * 0.0004))).toFloat() else 0f } }
+        // 12 s: 1.4 s bursts of tone with 0.6 s pauses, standing in for speech.
+        editor.decode = { FloatArray(12 * 48000) { i -> if ((i / 48000.0) % 2.0 < 1.4) (0.4 * Math.sin(i * 0.03)).toFloat() else 0f } }
         editor.recognizerReady = { true }
-        editor.transcribe = { _, _ ->
-            listOf("▁오늘", "▁날씨", "가", "▁정말", "▁좋네", "요", ".").zip(listOf(0.2, 2.1, 2.3, 4.1, 8.1, 8.3, 8.5)) { t, at -> dev.talkkit.Token(t, at) }
-        }
+        var piece = 0
+        editor.transcribe = { "말 조각 ${++piece}" }
         val rows = activity.findViewById<android.widget.LinearLayout>(R.id.files)
         ((rows.getChildAt(0) as android.widget.LinearLayout).getChildAt(1) as Button).performClick()
-        assertTrue(editor.isOpen)
 
         val body = activity.findViewById<android.widget.LinearLayout>(R.id.editorBody)
         fun all(view: View): List<View> =
             listOf(view) + if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { all(view.getChildAt(it)) } else emptyList()
         fun texts() = all(body).filterIsInstance<TextView>().map { it.text.toString() }
-        fun press(label: String) = all(body).filterIsInstance<Button>().first { it.text.toString() == label }.performClick()
+        fun button(label: String) = all(body).filterIsInstance<Button>().first { it.text.toString() == label }
         val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
         for (attempt in 0 until 200) {
             looper.idle()
-            if (texts().any { it == "정말" }) break
+            if (texts().any { it.contains("말 조각 6") }) break
             Thread.sleep(20)
         }
-        assertTrue(texts().toString(), texts().containsAll(listOf("오늘", "날씨가", "정말", "좋네요.")))
+        val boxes = all(body).filterIsInstance<android.widget.CheckBox>()
+        assertEquals(texts().toString(), 6, boxes.size)
+        assertTrue(texts().toString(), texts().any { it.startsWith("1. 0.0–1.5초") && it.endsWith("말 조각 1") })
 
-        // A text unit is removed by pressing it.
-        press("정말")
-        assertTrue(texts().toString(), texts().any { it.contains("이 파일에서 남김") && !it.contains("남김 12.0") })
-        // Drag over the last quarter of the waveform and cut it.
-        val wave = all(body).filterIsInstance<WaveView>().first()
-        fun touch(action: Int, x: Float) = wave.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, action, x, 20f, 0))
-        looper.idle()
-        touch(android.view.MotionEvent.ACTION_DOWN, wave.width * 0.75f)
-        touch(android.view.MotionEvent.ACTION_MOVE, wave.width.toFloat())
-        touch(android.view.MotionEvent.ACTION_UP, wave.width.toFloat())
-        press("고른 구간 빼기")
-        looper.idle()
+        fun layout() {
+            val root = activity.window.decorView
+            root.measure(View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY))
+            root.layout(0, 0, root.width, root.height)
+        }
+        fun places() = listOf("시작 −0.1", "끝 +0.1", "구간 듣기", "저장", "닫기").map { label ->
+            val at = IntArray(2); button(label).getLocationInWindow(at); "$label ${at[0]},${at[1]}"
+        }
+        layout()
+        val before = places()
+
+        boxes[1].isChecked = false
+        button("끝 +0.1").performClick()
+        layout()
+        // Choosing and switching pieces moves no button.
+        assertEquals(before, places())
 
         System.getenv("SCREENSHOT3")?.let { path ->
             val root = activity.window.decorView
             root.jumpDrawablesToCurrentState()
-            root.measure(View.MeasureSpec.makeMeasureSpec(root.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(root.height, View.MeasureSpec.EXACTLY))
-            root.layout(0, 0, root.width, root.height)
             val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
             root.draw(Canvas(bitmap))
             File(path).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
 
-        press("저장")
-        val saved = presets.keep(preset, preset.files[0])!!
-        val kept = saved.sumOf { it.end - it.start }
-        assertTrue(saved.toString(), kept > 5 && kept < 8 && saved.last().end <= 9.01)
-        press("닫기")
+        button("저장").performClick()
+        val saved = presets.segments(preset, preset.files[0])!!
+        assertEquals(6, saved.size)
+        assertEquals(listOf(true, false, true, true, true, true), saved.map { it.on })
+        assertEquals(5, presets.keep(preset, preset.files[0])!!.size)
+        button("닫기").performClick()
         assertFalse(editor.isOpen)
         assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.setup).visibility)
     }

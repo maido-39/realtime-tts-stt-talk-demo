@@ -44,22 +44,23 @@ class VoicePresets(private val root: File) {
     }
 
     /** The parts of [file] to use, or null for all of it. The file itself is never changed. */
-    fun keep(preset: Preset, file: File): List<Span>? {
+    fun keep(preset: Preset, file: File): List<Span>? = segments(preset, file)?.filter { it.on }?.map { it.span }
+
+    /** The pieces [file] was cut into, as last saved. */
+    fun segments(preset: Preset, file: File): List<Segment>? {
         val saved = cuts(preset, file)
         if (!saved.exists()) return null
         return saved.readLines().mapNotNull { line ->
-            line.split(' ').mapNotNull(String::toDoubleOrNull).takeIf { it.size == 2 }?.let { Span(it[0], it[1]) }
+            line.split(' ').mapNotNull(String::toDoubleOrNull).takeIf { it.size == 3 }
+                ?.let { Segment(Span(it[0], it[1]), it[2] != 0.0) }
         }
     }
 
-    fun setKeep(preset: Preset, file: File, keep: List<Span>?) {
+    fun setSegments(preset: Preset, file: File, segments: List<Segment>) {
         preset.voice.delete() // analysed again from the kept parts at the next load
         val saved = cuts(preset, file)
-        if (keep == null) saved.delete()
-        else {
-            saved.parentFile!!.mkdirs()
-            saved.writeText(keep.joinToString("\n") { "${it.start} ${it.end}" })
-        }
+        saved.parentFile!!.mkdirs()
+        saved.writeText(segments.joinToString("\n") { "${it.span.start} ${it.span.end} ${if (it.on) 1 else 0}" })
     }
 
     private fun cuts(preset: Preset, file: File) = File(preset.dir, "cuts/${file.name}")

@@ -69,21 +69,18 @@ class KitTest {
         assertTrue(Models.senseVoice.installed(dir))
     }
 
-    @Test fun cuttingRangesAndTextUnits() {
-        val all = listOf(Span(0.0, 10.0))
-        assertEquals(listOf(Span(0.0, 2.0), Span(3.0, 10.0)), all.removing(2.0, 3.0))
-        assertEquals(all, all.removing(2.0, 3.0).adding(2.0, 3.0))
-        assertEquals(listOf(Span(1.0, 2.0), Span(3.0, 5.0)), all.removing(2.0, 3.0).only(1.0, 5.0))
+    @Test fun speechIsSplitAtPausesAndKeptPartsAreJoined() {
         val rate = 1000
-        val audio = FloatArray(3000) { if (it in 900 until 1000) 0f else 0.5f }
+        // Speech at 0.5-1.5 s, 1.6-2 s (a short gap), 3-4 s, then 10 s without a pause.
+        val audio = FloatArray(16000) { i ->
+            if (i in 500 until 1500 || i in 1600 until 2000 || i in 3000 until 4000 || i in 5000 until 15000) 0.5f else 0f
+        }
+        val found = speechSegments(audio, rate)
+        assertEquals(found.toString(), 4, found.size)
+        assertEquals(0.42, found[0].start, 0.03)
+        assertEquals(2.08, found[0].end, 0.03)
+        assertTrue(found.all { it.length <= 8.3 })
         assertEquals(2000, applyKeep(audio, rate, listOf(Span(0.0, 1.0), Span(2.0, 3.0))).size)
-        val units = textUnits(
-            listOf(Token("▁안", 0.1), Token("녕", 0.3), Token("▁하", 1.2), Token("세", 1.4), Token(".", 1.6)), audio, rate,
-        )
-        assertEquals(listOf("안녕", "하세."), units.map { it.text })
-        assertTrue(units[0].end > 0.9 && units[0].end < 1.0)
-        assertEquals(units[0].end, units[1].start, 0.0)
-        assertEquals(3.0, units[1].end, 0.0)
     }
 
     @Test fun cutsAreKeptWithThePresetAndDropTheSavedVoice() {
@@ -93,12 +90,12 @@ class KitTest {
         preset.voice.writeText("old")
         val file = preset.files[0]
         assertNull(presets.keep(preset, file))
-        presets.setKeep(preset, file, listOf(Span(0.5, 1.5), Span(2.0, 2.25)))
-        assertEquals(listOf(Span(0.5, 1.5), Span(2.0, 2.25)), VoicePresets(root).keep(preset, file))
+        val segments = listOf(Segment(Span(0.5, 1.5)), Segment(Span(2.0, 2.25), on = false))
+        presets.setSegments(preset, file, segments)
+        assertEquals(segments, VoicePresets(root).segments(preset, file))
+        assertEquals(listOf(Span(0.5, 1.5)), presets.keep(preset, file))
         assertFalse(preset.voice.exists())
         assertEquals(1, preset.files.size)
-        presets.setKeep(preset, file, null)
-        assertNull(presets.keep(preset, file))
         root.deleteRecursively()
     }
 }

@@ -1,7 +1,7 @@
 package dev.talkkit
 
 // Cutting recordings without touching the files: a recording keeps a list of the parts to use, in seconds.
-// Text units come from speech recognition; each owns the audio up to the next one, cut at a quiet point.
+// A recording is split at its pauses; the user switches the pieces on and off.
 // The same rules as the web version (src/kit/audio/trim.ts).
 
 data class Span(val start: Double, val end: Double) {
@@ -10,30 +10,13 @@ data class Span(val start: Double, val end: Double) {
 
 data class Token(val text: String, val time: Double)
 
-data class TextUnit(val start: Double, val end: Double, val text: String)
+/** One stretch of speech, and whether it is used for the voice. */
+data class Segment(val span: Span, val on: Boolean = true)
 
 /** Reference audio beyond this is not used. */
 const val MAX_REFERENCE_SECONDS = 30
 
-private const val MIN_SPAN = 0.02
-
-private fun merge(spans: List<Span>): List<Span> {
-    val out = ArrayList<Span>()
-    for (span in spans.sortedBy { it.start }) {
-        val last = out.lastOrNull()
-        if (last != null && span.start <= last.end + 1e-3) out[out.lastIndex] = Span(last.start, maxOf(last.end, span.end))
-        else out.add(span)
-    }
-    return out.filter { it.length >= MIN_SPAN }
-}
-
-fun List<Span>.adding(a: Double, b: Double) = merge(this + Span(a, b))
-fun List<Span>.removing(a: Double, b: Double) =
-    merge(flatMap { listOf(Span(it.start, minOf(it.end, a)), Span(maxOf(it.start, b), it.end)) })
-fun List<Span>.only(a: Double, b: Double) = merge(map { Span(maxOf(it.start, a), minOf(it.end, b)) })
 fun List<Span>.seconds() = sumOf { it.length }
-/** How much of a to b is kept, 0 to 1. */
-fun List<Span>.share(a: Double, b: Double) = only(a, b).seconds() / maxOf(b - a, 1e-6)
 
 /** The kept parts joined, with 5 ms fades at the joins so that they do not click. */
 fun applyKeep(samples: FloatArray, rate: Int, keep: List<Span>?): FloatArray {
@@ -71,47 +54,45 @@ fun quietestAt(samples: FloatArray, rate: Int, from: Double, to: Double): Double
     return best
 }
 
-private const val PUNCTUATION = "。、．，.,!?！？…"
-private const val PAUSE = 0.35
-private const val LONGEST = 1.2
+private const val PAUSE = 0.3
+private const val PAD = 0.08
+private const val SHORTEST = 0.25
+private const val LONGEST = 8.0
 
-/** Words (or, where the script has no spaces, short phrases) that together cover the whole recording. */
-fun textUnits(tokens: List<Token>, samples: FloatArray, rate: Int): List<TextUnit> {
-    // A word marker recognised on its own belongs to the token after it.
-    var marked = false
-    val words = tokens.mapNotNull { t ->
-        if (t.text.replace("▁", "").isEmpty()) {
-            marked = true
-            null
-        } else {
-            val out = if (marked && !t.text.startsWith("▁")) t.copy(text = "▁" + t.text) else t
-            marked = false
-            out
+/** The stretches of speech in a recording, split at pauses of 0.3 s; none longer than 8 s. */
+fun speechSegments(samples: FloatArray, rate: Int): List<Span> {
+    val hop = rate / 50
+    val levels = DoubleArray(samples.size / hop) { f ->
+        var sum = 0.0
+        for (i in f * hop until (f + 1) * hop) sum += samples[i] * samples[i]
+        Math.sqrt(sum / hop)
+    }
+    // Speech is what comes within 26 dB of the loud parts.
+    val loud = if (levels.isEmpty()) 0.0 else levels.sorted()[(levels.size * 95) / 100]
+    val threshold = maxOf(loud * 0.05, 0.002)
+    val runs = ArrayList<Span>()
+    var start = -1
+    for (f in 0..levels.size) {
+        val speech = f < levels.size && levels[f] > threshold
+        if (speech && start < 0) start = f
+        if (!speech && start >= 0) {
+            val span = Span(start * 0.02, f * 0.02)
+            val last = runs.lastOrNull()
+            if (last != null && span.start - last.end < PAUSE) runs[runs.lastIndex] = Span(last.start, span.end) else runs.add(span)
+            start = -1
         }
     }
-    val groups = ArrayList<ArrayList<Token>>()
-    for ((i, token) in words.withIndex()) {
-        val previous = words.getOrNull(i - 1)
-        val punctuation = token.text.length == 1 && token.text[0] in PUNCTUATION
-        val starts = previous == null || (!punctuation &&
-            (token.text.startsWith("▁") || previous.text.last() in PUNCTUATION || token.time - previous.time >= PAUSE))
-        if (starts) groups.add(ArrayList())
-        groups.last().add(token)
-    }
-    // Long runs (Japanese has no spaces) are split at their widest gap until each is short enough to pick.
-    fun split(group: List<Token>): List<List<Token>> {
-        if (group.size < 4 || group.last().time - group[0].time <= LONGEST) return listOf(group)
-        fun score(i: Int) = group[i].time - group[i - 1].time - Math.abs(i - group.size / 2.0) * 1e-3
-        var at = 2
-        for (i in 3..group.size - 2) if (score(i) > score(at)) at = i
-        return split(group.subList(0, at)) + split(group.subList(at, group.size))
-    }
-    val parts = groups.flatMap { split(it) }
     val duration = samples.size.toDouble() / rate
-    val cuts = parts.mapIndexed { i, part ->
-        if (i == 0) 0.0 else quietestAt(samples, rate, parts[i - 1].last().time + 0.04, part[0].time + 0.04)
+    fun split(span: Span): List<Span> {
+        if (span.length <= LONGEST) return listOf(span)
+        val cut = quietestAt(samples, rate, span.start + 3.0, minOf(span.start + LONGEST, span.end - 1.0))
+        return listOf(Span(span.start, cut)) + split(Span(cut, span.end))
     }
-    return parts.mapIndexed { i, part ->
-        TextUnit(cuts[i], cuts.getOrNull(i + 1) ?: duration, part.joinToString("") { it.text }.replace("▁", " ").trim())
+    val long = runs.filter { it.length >= SHORTEST }.flatMap(::split)
+    return long.mapIndexed { i, span ->
+        // A little room on both sides, never into the neighbour.
+        val from = maxOf(span.start - PAD, if (i > 0) (long[i - 1].end + span.start) / 2 else 0.0)
+        val to = minOf(span.end + PAD, if (i < long.lastIndex) (span.end + long[i + 1].start) / 2 else duration)
+        Span(from, to)
     }
 }
