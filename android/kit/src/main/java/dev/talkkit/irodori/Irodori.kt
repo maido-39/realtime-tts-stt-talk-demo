@@ -202,7 +202,9 @@ class Irodori(dir: File, threads: Int = 4) : Closeable {
                 ),
                 shared,
             ) { it.floats("log_frames").first[0] }
-            val frames = expm1(logFrames.toDouble()).coerceIn(12.5, 750.0).roundToInt()
+            // The model overestimates short lines and fills the extra time with made-up words (the original
+            // implementation does the same), so the length is capped by what the text can take to say.
+            val frames = minOf(expm1(logFrames.toDouble()), longestFrames(normalized)).coerceIn(12.5, 750.0).roundToInt()
 
             context.run(mapOf("text_state" to text3, "speaker_state" to speaker, "caption_state" to caption)).use { kv ->
                 val keys = kv.associate { it.key to it.value as OnnxTensor }

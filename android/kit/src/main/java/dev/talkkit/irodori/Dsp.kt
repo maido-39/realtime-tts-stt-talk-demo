@@ -123,3 +123,22 @@ fun trimFrames(latent: FloatArray, frames: Int): Int {
     }
     return frames
 }
+
+/**
+ * The most latent frames (25 a second) that [text] plausibly needs: a kana counts 1, a kanji or a digit 2,
+ * a Latin letter 0.5, each 0.19 s, plus 0.3 s for every pause mark and 0.5 s of room.
+ */
+fun longestFrames(text: String): Double {
+    var units = 0.0
+    var pauses = 0
+    for (c in text) {
+        units += when {
+            Character.UnicodeScript.of(c.code) == Character.UnicodeScript.HAN || c.isDigit() -> 2.0
+            c.code < 128 && c.isLetter() -> 0.5
+            c.isLetter() -> 1.0
+            else -> 0.0
+        }
+        if (c in "、。,.!?…") pauses++
+    }
+    return (0.5 + 0.19 * units + 0.3 * pauses) * 25
+}
