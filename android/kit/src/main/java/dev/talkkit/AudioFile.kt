@@ -9,6 +9,19 @@ import dev.talkkit.irodori.resample
 import java.io.File
 import java.nio.ByteOrder
 
+/** Length in seconds as the file declares it, or null when it cannot be read. */
+fun audioSeconds(file: File): Double? = runCatching {
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(file.path)
+        (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
+            .first { it.getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
+            .getLong(MediaFormat.KEY_DURATION) / 1e6
+    } finally {
+        extractor.release()
+    }
+}.getOrNull()
+
 /** Any audio (or video) file that Android can decode, as 48 kHz mono, at most [maxSeconds]. */
 fun decodeAudio(file: File, maxSeconds: Int): FloatArray {
     val label = file.name.substringAfter('-')

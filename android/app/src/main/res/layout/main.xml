@@ -25,6 +25,11 @@
             <RadioGroup android:id="@+id/voices" android:layout_width="match_parent" android:layout_height="wrap_content" />
             <TextView android:id="@+id/voiceInfo" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:typeface="monospace" android:textSize="12sp" />
+            <LinearLayout android:id="@+id/files" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+            <LinearLayout android:id="@+id/meterBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <FrameLayout android:id="@+id/meterBar" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <TextView android:id="@+id/meterText" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" />
+            </LinearLayout>
             <LinearLayout android:id="@+id/presetActions" android:layout_width="match_parent" android:layout_height="wrap_content">
                 <Button android:id="@+id/addFiles" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="파일 더 넣기" />
                 <Button android:id="@+id/deleteVoice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="프리셋 삭제" />
@@ -46,6 +51,11 @@
                 android:textSize="12sp"
                 android:text="@string/credits" />
         </LinearLayout>
+    </ScrollView>
+
+    <ScrollView android:id="@+id/editor" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <LinearLayout android:id="@+id/editorBody" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="16dp" />
     </ScrollView>
 
     <LinearLayout android:id="@+id/talk" android:layout_width="match_parent" android:layout_height="match_parent"

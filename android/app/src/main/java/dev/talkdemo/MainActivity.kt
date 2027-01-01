@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     /** "koyori" or a preset's id. */
     private var voiceId = KOYORI
     private var newName = ""
+    internal lateinit var editor: EditorScreen
     private var copying = false
 
     /** Finished lines, and the reply that is still streaming. */
@@ -75,6 +76,11 @@ class MainActivity : Activity() {
             showPlan()
         }
         voiceId = choices.getString("voice", KOYORI)!!
+        editor = EditorScreen(this, view(R.id.editorBody), presets, dir) {
+            view<View>(R.id.editor).visibility = View.GONE
+            view<View>(R.id.setup).visibility = View.VISIBLE
+            showVoices()
+        }
         view<Button>(R.id.newVoice).setOnClickListener { askForPreset() }
         view<Button>(R.id.addFiles).setOnClickListener { pick(PICK_MORE) }
         view<Button>(R.id.deleteVoice).setOnClickListener { askToDelete() }
@@ -131,31 +137,70 @@ class MainActivity : Activity() {
     private fun showPreset() {
         val preset = presets.find(voiceId)
         view<View>(R.id.presetActions).visibility = if (preset == null) View.GONE else View.VISIBLE
-        text(R.id.voiceInfo).text = preset?.let { p ->
-            p.files.joinToString("\n") { "  ${it.name.substringAfter('-')}  ${mb(it.length())}" } +
-                if (p.voice.exists()) "\n  분석해 둔 목소리를 씁니다." else "\n  처음 불러올 때 한 번 분석합니다."
-        } ?: ""
+        showFiles(preset)
         showPlan()
+    }
+
+    /** The preset's files, each with its editor button, and how much of them will be used. */
+    private fun showFiles(preset: VoicePresets.Preset?) {
+        val list = view<LinearLayout>(R.id.files)
+        list.removeAllViews()
+        view<View>(R.id.meterBox).visibility = if (preset == null) View.GONE else View.VISIBLE
+        text(R.id.voiceInfo).text = preset?.let {
+            if (it.voice.exists()) "  분석해 둔 목소리를 씁니다." else "  처음 불러올 때 한 번 분석합니다."
+        } ?: ""
+        if (preset == null) return
+        var total = 0.0
+        var unknown = false
+        preset.files.forEachIndexed { i, file ->
+            val length = audioSeconds(file)
+            val kept = presets.keep(preset, file)?.seconds() ?: length
+            if (kept == null) unknown = true else total += kept
+            val row = LinearLayout(this)
+            row.gravity = android.view.Gravity.CENTER_VERTICAL
+            val label = TextView(this)
+            label.textSize = 13f
+            label.text = "${file.name.substringAfter('-')}  ${mb(file.length())}" +
+                if (kept == null || length == null) "" else "  %.1f/%.1f초".format(Locale.ROOT, kept, length)
+            row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val edit = Button(this)
+            edit.text = "자르기"
+            edit.setOnClickListener { openEditor(preset, i) }
+            row.addView(edit)
+            list.addView(row)
+        }
+        // A total with a length missing from it would mislead.
+        view<View>(R.id.meterBox).visibility = if (unknown) View.GONE else View.VISIBLE
+        view<FrameLayout>(R.id.meterBar).apply {
+            removeAllViews()
+            addView(MeterView(this@MainActivity).also { it.total = total })
+        }
+        text(R.id.meterText).text = MeterView.describe(total)
+    }
+
+    private fun openEditor(preset: VoicePresets.Preset, index: Int) {
+        view<View>(R.id.setup).visibility = View.GONE
+        view<View>(R.id.editor).visibility = View.VISIBLE
+        editor.open(preset, index)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (editor.isOpen) editor.close() else super.onBackPressed()
     }
 
     private fun askForPreset() {
         val name = EditText(this).apply { hint = "프리셋 이름 (비우면 첫 파일 이름)" }
-        val consent = CheckBox(this).apply { text = "내 목소리이거나, 본인에게 허락받은 목소리입니다" }
         val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
             setPadding(48, 16, 48, 0)
-            addView(name)
-            addView(consent)
+            addView(name, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("새 목소리 프리셋").setView(box)
+        AlertDialog.Builder(this).setTitle("새 목소리 프리셋").setView(box)
             .setPositiveButton("녹음 파일 고르기") { _, _ ->
                 newName = name.text.toString()
                 pick(PICK_NEW)
             }
             .setNegativeButton("취소", null).show()
-        val go = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        go.isEnabled = false
-        consent.setOnCheckedChangeListener { _, on -> go.isEnabled = on }
     }
 
     private fun pick(request: Int) {
@@ -181,6 +226,8 @@ class MainActivity : Activity() {
             ?: listOfNotNull(data.data)
         if (uris.isEmpty()) return
         val adding = presets.find(voiceId).takeIf { request == PICK_MORE }
+        val before = adding?.files?.size ?: 0
+        var opened: VoicePresets.Preset? = null
         copying = true
         lock(true)
         view<Button>(R.id.load).isEnabled = false
@@ -196,6 +243,7 @@ class MainActivity : Activity() {
                     if (adding == null) presets.create(newName, recordings) else adding.also { presets.add(it, recordings) }
                 }
                 choose(made.id)
+                opened = made
             } catch (e: Exception) {
                 this@MainActivity.text(R.id.error).text = e.message ?: e.toString()
             } finally {
@@ -203,6 +251,8 @@ class MainActivity : Activity() {
                 lock(false)
                 view<Button>(R.id.load).isEnabled = true
                 showVoices()
+                // Straight to cutting the first file just added.
+                opened?.let { openEditor(it, before) }
             }
         }
     }
@@ -244,6 +294,9 @@ class MainActivity : Activity() {
             view<RadioGroup>(id).let { g -> for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !on }
         }
         for (id in listOf(R.id.wipe, R.id.newVoice, R.id.addFiles, R.id.deleteVoice)) view<Button>(id).isEnabled = !on
+        view<LinearLayout>(R.id.files).let { list ->
+            for (i in 0 until list.childCount) (list.getChildAt(i) as LinearLayout).getChildAt(1).isEnabled = !on
+        }
     }
 
     private fun start() {
@@ -315,7 +368,7 @@ class MainActivity : Activity() {
                 val npu = it != Models.lfmCpu
                 (if (npu) "대답 생성 (NPU)" else "대답 생성 (CPU)") to LiteRtLlm(this@MainActivity, File(dir, it.name), npu)
             },
-            "음성 합성 (CPU)" to (presets.find(voiceId)?.let { IrodoriTts(irodoriDir, it) } ?: KoyoriTts(this@MainActivity)),
+            "음성 합성 (CPU)" to (presets.find(voiceId)?.let { IrodoriTts(irodoriDir, presets, it) } ?: KoyoriTts(this@MainActivity)),
         ).filterNotNull()
         try {
             for ((i, pair) in engines.withIndex()) {
@@ -492,6 +545,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        editor.close()
         downloading?.interrupt()
         conversation?.close()
         release()

@@ -54,6 +54,7 @@ Koyori 이용 조건은 `public/vendor/koyori/licenses.html`.
 
 - 모델 1.53 GB를 추가로 받습니다: [int8 포트](https://huggingface.co/Ryoppi/Irodori-TTS-v4.1-Small-MF-ONNX-int8)와
   [레퍼런스 인코더](https://huggingface.co/ryusei-46/Irodori-TTS-v4.1-ONNX-WebGPU). 실행은 CPU(ONNX Runtime 1.17.1)입니다.
+- 파일마다 "자르기": 파형을 끌거나, 받아쓴 글자 묶음을 눌러 쓸 부분만 남깁니다. 원본은 바뀌지 않습니다. 글자 표시는 NPU 인식 모델(162 MB)이 필요하고, 남긴 길이 합계는 10~30초가 적정입니다.
 - 본인 목소리이거나 허락받은 목소리만 사용하세요.
 - 앱 안에서의 **학습**(chibi-tts `add-voice` 같은)은 없습니다. 프리셋은 학습 없이 레퍼런스를 따라 하는 방식입니다.
 - PC에서 실제 모델로 확인: `IRODORI_DIR=… IRODORI_REFS=a.wav:b.wav IRODORI_OUT=… gradle :kit:testDebugUnitTest`

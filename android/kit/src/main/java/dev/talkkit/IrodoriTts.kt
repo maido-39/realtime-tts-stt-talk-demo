@@ -1,6 +1,7 @@
 package dev.talkkit
 
 import dev.talkkit.irodori.Irodori
+import dev.talkkit.irodori.RATE
 import dev.talkkit.irodori.Voice
 import dev.talkkit.irodori.encodeVoice
 import java.io.File
@@ -8,7 +9,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 
 /** Speaks Japanese in the voice of a preset (Irodori-TTS v4.1 Small-MF on the CPU). */
-class IrodoriTts(private val modelDir: File, private var preset: VoicePresets.Preset) : TtsEngine {
+class IrodoriTts(
+    private val modelDir: File,
+    private val presets: VoicePresets,
+    private var preset: VoicePresets.Preset,
+) : TtsEngine {
     private var model: Irodori? = null
     private var voice: Voice? = null
     override val backend = "Irodori CPU"
@@ -26,13 +31,13 @@ class IrodoriTts(private val modelDir: File, private var preset: VoicePresets.Pr
         preset = next
     }
 
-    /** The saved voice of [preset], or else its files analysed now (30 s of them at most). */
+    /** The saved voice of [preset], or else the kept parts of its files analysed now (30 s of them at most). */
     private fun voiceOf(preset: VoicePresets.Preset): Voice {
         if (preset.voice.exists()) return Voice.load(preset.voice)
         val made = encodeVoice(
             modelDir,
-            preset.files.map { file -> { decodeAudio(file, REFERENCE_SECONDS) } },
-            REFERENCE_SECONDS,
+            preset.files.map { file -> { applyKeep(decodeAudio(file, MAX_FILE_SECONDS), RATE, presets.keep(preset, file)) } },
+            MAX_REFERENCE_SECONDS,
             onStep = { onStep(it) },
         )
         val part = File(preset.dir, "voice.part")
@@ -52,6 +57,7 @@ class IrodoriTts(private val modelDir: File, private var preset: VoicePresets.Pr
     }
 
     private companion object {
-        const val REFERENCE_SECONDS = 30
+        /** Longest file that is read; only the kept 30 seconds are used. */
+        const val MAX_FILE_SECONDS = 600
     }
 }

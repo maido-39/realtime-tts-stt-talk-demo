@@ -68,4 +68,37 @@ class KitTest {
         assertTrue(File(dir, "tokens.txt").length() > 100_000)
         assertTrue(Models.senseVoice.installed(dir))
     }
+
+    @Test fun cuttingRangesAndTextUnits() {
+        val all = listOf(Span(0.0, 10.0))
+        assertEquals(listOf(Span(0.0, 2.0), Span(3.0, 10.0)), all.removing(2.0, 3.0))
+        assertEquals(all, all.removing(2.0, 3.0).adding(2.0, 3.0))
+        assertEquals(listOf(Span(1.0, 2.0), Span(3.0, 5.0)), all.removing(2.0, 3.0).only(1.0, 5.0))
+        val rate = 1000
+        val audio = FloatArray(3000) { if (it in 900 until 1000) 0f else 0.5f }
+        assertEquals(2000, applyKeep(audio, rate, listOf(Span(0.0, 1.0), Span(2.0, 3.0))).size)
+        val units = textUnits(
+            listOf(Token("▁안", 0.1), Token("녕", 0.3), Token("▁하", 1.2), Token("세", 1.4), Token(".", 1.6)), audio, rate,
+        )
+        assertEquals(listOf("안녕", "하세."), units.map { it.text })
+        assertTrue(units[0].end > 0.9 && units[0].end < 1.0)
+        assertEquals(units[0].end, units[1].start, 0.0)
+        assertEquals(3.0, units[1].end, 0.0)
+    }
+
+    @Test fun cutsAreKeptWithThePresetAndDropTheSavedVoice() {
+        val root = java.nio.file.Files.createTempDirectory("voices").toFile()
+        val presets = VoicePresets(root)
+        val preset = presets.create("a", listOf("x.wav" to { ByteArray(4).inputStream() }))
+        preset.voice.writeText("old")
+        val file = preset.files[0]
+        assertNull(presets.keep(preset, file))
+        presets.setKeep(preset, file, listOf(Span(0.5, 1.5), Span(2.0, 2.25)))
+        assertEquals(listOf(Span(0.5, 1.5), Span(2.0, 2.25)), VoicePresets(root).keep(preset, file))
+        assertFalse(preset.voice.exists())
+        assertEquals(1, preset.files.size)
+        presets.setKeep(preset, file, null)
+        assertNull(presets.keep(preset, file))
+        root.deleteRecursively()
+    }
 }
