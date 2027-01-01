@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <ScrollView android:id="@+id/setup" android:layout_width="match_parent" android:layout_height="match_parent">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="16dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="일본어 음성대화 (NPU)" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:id="@+id/soc" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingVertical="8dp" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="대답 생성 (LLM)" />
+            <RadioGroup android:id="@+id/llm" android:checkedButton="@+id/llmNpu" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <RadioButton android:id="@+id/llmNpu" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Gemma 4 E2B — NPU (2.6 GB, 커뮤니티 빌드)" />
+                <RadioButton android:id="@+id/llmBig" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="Gemma 4 E4B — NPU (3.4 GB, 커뮤니티 빌드)" />
+                <RadioButton android:id="@+id/llmCpu" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="LFM2.5 1.2B JP — CPU (1.2 GB)" />
+                <RadioButton android:id="@+id/llmNone" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="없음 — 들은 말을 그대로 읽기" />
+            </RadioGroup>
+            <TextView android:id="@+id/plan" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:typeface="monospace" android:textSize="12sp" android:paddingVertical="12dp" />
+            <ProgressBar android:id="@+id/bar" style="@android:style/Widget.DeviceDefault.ProgressBar.Horizontal"
+                android:layout_width="match_parent" android:layout_height="wrap_content" android:max="1000" />
+            <TextView android:id="@+id/bytes" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:typeface="monospace" android:textSize="12sp" />
+            <Button android:id="@+id/load" android:layout_width="match_parent" android:layout_height="wrap_content" />
+            <Button android:id="@+id/wipe" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="받은 모델 지우기" />
+            <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#b00020" android:textIsSelectable="true" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="16dp"
+                android:textSize="12sp"
+                android:text="@string/credits" />
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:id="@+id/talk" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="vertical" android:padding="12dp" android:visibility="gone">
+        <TextView android:id="@+id/env" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" />
+        <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="0dp"
+            android:layout_weight="1">
+            <TextView android:id="@+id/log" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="17sp" android:textIsSelectable="true" android:paddingVertical="8dp" />
+        </ScrollView>
+        <TextView android:id="@+id/stages" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:typeface="monospace" android:textSize="12sp" />
+        <ProgressBar android:id="@+id/level" style="@android:style/Widget.DeviceDefault.ProgressBar.Horizontal"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:max="100" />
+        <TextView android:id="@+id/talkError" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#b00020" android:textIsSelectable="true" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <Button android:id="@+id/mic" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+            <Button android:id="@+id/interrupt" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="끊기" />
+            <Button android:id="@+id/clear" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="새 대화" />
+            <Button android:id="@+id/copy" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="기록 복사" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <EditText android:id="@+id/text" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:hint="일본어로 입력" android:inputType="text" />
+            <Button android:id="@+id/send" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="보내기" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

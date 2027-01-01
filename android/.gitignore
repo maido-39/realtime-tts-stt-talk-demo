@@ -1,0 +1,5 @@
+.gradle/
+build/
+local.properties
+kit/src/main/jniLibs/
+kit/src/main/assets/silero_vad.onnx

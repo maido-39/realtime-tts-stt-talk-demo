@@ -20,6 +20,10 @@
 - 1.8 GB를 받고 GPU 메모리를 많이 씁니다. LLM은 350M처럼 작은 것을 권합니다.
 - Koyori처럼 바로 대답하지 않습니다. 휴대폰에서는 문장마다 수 초 이상 예상해야 합니다(실측 전).
 
+## 안드로이드 NPU 앱
+
+Snapdragon 8 Gen 3용 네이티브 앱은 [`android/`](android/)에 있습니다.
+
 ## 왜 네이티브 앱이 아니라 웹인가
 
 STT와 TTS가 이미 브라우저용 WASM으로 배포되어 있고([chibi-runtime](https://github.com/simulacra-inc/chibi-runtime)),
