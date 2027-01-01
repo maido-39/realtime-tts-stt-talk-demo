@@ -111,15 +111,16 @@ export interface Ort {
   Tensor: new (type: any, data: any, dims: number[]) => any;
 }
 
-export async function recognize(
+/** Each token with the time it starts at, in seconds. "▁" marks the start of a word. */
+export async function recognizeTokens(
   ort: Ort,
   session: any,
   tokens: string[],
   samples: Float32Array,
   language: SenseVoiceLanguage = "auto",
-): Promise<string> {
+): Promise<{ text: string; time: number }[]> {
   const input = features(samples);
-  if (!input) return "";
+  if (!input) return [];
   const int = (value: number) => new ort.Tensor("int32", Int32Array.of(value), [1]);
   const { logits } = await session.run({
     x: new ort.Tensor("float32", input.data, [1, input.frames, STACK * MELS]),
@@ -130,14 +131,26 @@ export async function recognize(
   // CTC: take the best token of each frame, drop repeats and blanks.
   const [, steps, size] = logits.dims;
   const scores = logits.data as Float32Array;
-  let text = "";
+  const found: { text: string; time: number }[] = [];
   let previous = 0;
   for (let t = 0; t < steps; t++) {
     let best = 0;
     for (let i = 1; i < size; i++) if (scores[t * size + i] > scores[t * size + best]) best = i;
     // <|ko|>, <|NEUTRAL|> and the like describe the audio; they are not words.
-    if (best && best !== previous && !tokens[best].startsWith("<|")) text += tokens[best];
+    // The first four outputs belong to the prompt; each later one covers 60 ms.
+    if (best && best !== previous && !tokens[best].startsWith("<|")) found.push({ text: tokens[best], time: (Math.max(0, t - 4) * STEP * SHIFT) / 16000 });
     previous = best;
   }
-  return text.replaceAll("▁", " ").trim();
+  return found;
+}
+
+export async function recognize(
+  ort: Ort,
+  session: any,
+  tokens: string[],
+  samples: Float32Array,
+  language: SenseVoiceLanguage = "auto",
+): Promise<string> {
+  const found = await recognizeTokens(ort, session, tokens, samples, language);
+  return found.map((t) => t.text).join("").replaceAll("▁", " ").trim();
 }

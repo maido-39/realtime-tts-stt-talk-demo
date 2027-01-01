@@ -34,7 +34,6 @@
         <option value="chibi">chibi-tts</option>
       </select>
       <div id="newpreset" hidden>
-        <label class="check"><input type="checkbox" id="consent" /> 내 목소리이거나, 본인에게 허락받은 목소리입니다</label>
         <label for="setname">프리셋 이름 (비우면 첫 파일 이름)</label>
         <input id="setname" autocomplete="off" />
         <label for="ref">한 사람의 녹음 파일 (여러 개를 한 번에 고를 수 있음)</label>
@@ -43,6 +42,27 @@
       </div>
       <div id="preset" hidden>
         <ul id="setfiles" class="num"></ul>
+        <div id="setmeter" class="range"></div>
+        <div id="editor" hidden>
+          <p id="edname" class="num"></p>
+          <canvas id="wave" height="90" aria-label="파형. 끌어서 구간을 고릅니다"></canvas>
+          <p id="edsel" class="num"></p>
+          <div class="row wrap">
+            <button type="button" id="edplay">재생</button>
+            <button type="button" id="edkeep">고른 구간만 남기기</button>
+            <button type="button" id="edcut">고른 구간 빼기</button>
+            <button type="button" id="edall">전부 되살리기</button>
+          </div>
+          <progress id="edbar" max="1" value="0" hidden></progress>
+          <p id="edstate" class="num"></p>
+          <button type="button" id="edstt" hidden></button>
+          <div id="units" lang="ja"></div>
+          <div id="edmeter" class="range"></div>
+          <div class="row">
+            <button type="button" id="edsave" class="primary">저장</button>
+            <button type="button" id="edclose">닫기</button>
+          </div>
+        </div>
         <label for="refadd">이 프리셋에 파일 더 넣기</label>
         <input type="file" id="refadd" accept="audio/*,video/*" multiple />
         <button type="button" id="setdelete" class="link">이 프리셋 삭제</button>
@@ -59,6 +79,12 @@
         <progress id="bar" max="1" value="0"></progress>
         <p id="bytes" class="num"></p>
       </div>
+
+      <details id="licenses">
+        <summary>라이선스 · 이용 조건</summary>
+        <p class="hint">목소리 프리셋(Irodori-TTS, MIT): 모델 이용 조건상 본인 목소리나 허락받은 목소리만 쓸 수 있고, 사칭에 쓸 수 없습니다.</p>
+        <p class="hint">STT SenseVoice (FunASR Model License) · chibi-asr-v2. LLM LFM2.5 (LFM Open License) · chibi-llm. 음성 Koyori-TTS Nano · chibi-tts. <a href="./vendor/koyori/licenses.html">Koyori 이용 조건</a></p>
+      </details>
 
       <div class="row">
         <button id="load" class="primary">내려받고 시작</button>
