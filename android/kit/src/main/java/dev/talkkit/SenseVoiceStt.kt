@@ -17,7 +17,7 @@ class SenseVoiceStt(private val context: Context, private val dir: File) : SttEn
             config = OfflineRecognizerConfig(
                 modelConfig = OfflineModelConfig(
                     senseVoice = OfflineSenseVoiceModelConfig(
-                        language = "ja",
+                        language = "auto",
                         useInverseTextNormalization = true,
                         qnnConfig = QnnConfig(
                             backendLib = "libQnnHtp.so",
