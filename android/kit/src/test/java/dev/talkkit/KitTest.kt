@@ -98,4 +98,39 @@ class KitTest {
         assertEquals(1, preset.files.size)
         root.deleteRecursively()
     }
+
+    @Test fun tuningKeepsTheBestSoundThatKeepsUp() {
+        fun run(speeds: Map<String, Double?>) = tune(listOf("gpu", "cpu")) { speeds["${it.device}/${it.decoder}"] }
+        // The GPU keeps up only with the light decoder, the CPU with the middle one: the middle one wins.
+        val (chosen, all) = run(mapOf("gpu/original" to 0.4, "gpu/w768-48k" to 0.8, "gpu/w384-48k" to 2.0,
+            "cpu/original" to 0.5, "cpu/w768-48k" to 1.2))
+        assertEquals(VoiceSetting("cpu", "w768-48k"), chosen.setting)
+        assertEquals(5, all.size)
+        // A failing GPU is left; without a setting that keeps up, the fastest is taken.
+        val (slow, timed) = run(mapOf("gpu/original" to null, "cpu/original" to 0.3, "cpu/w768-48k" to 0.5, "cpu/w384-48k" to 0.9))
+        assertEquals(VoiceSetting("cpu", "w384-48k"), slow.setting)
+        assertEquals(3, timed.size)
+        // Both keep up with the best: only one setting each is timed, and the faster device wins.
+        val (fast, two) = run(mapOf("gpu/original" to 3.0, "cpu/original" to 1.5))
+        assertEquals(VoiceSetting("gpu", "original"), fast.setting)
+        assertEquals(2, two.size)
+    }
+
+    /** With SPEECH_JNI (a host build) and IRODORI_MODEL: the whole engine on this PC. */
+    @Test fun voiceEngineOnThisPc() {
+        val jni = System.getenv("SPEECH_JNI")
+        val model = System.getenv("IRODORI_MODEL")
+        org.junit.Assume.assumeTrue(jni != null && model != null)
+        System.setProperty("talkkit.speechjni", jni!!)
+        val voice = java.nio.file.Files.createTempDirectory("voice").toFile()
+        val bytes = { text: String -> text.toByteArray() }
+        val out = java.io.File(voice, "v.gguf")
+        SpeechCpp.makeVoice(bytes(model!!), bytes(System.getenv("IRODORI_REF")), bytes(out.path))
+        val handle = SpeechCpp.load(bytes(model), bytes("cpu"), 4)
+        SpeechCpp.addVoice(handle, bytes("preset"), bytes(out.path))
+        val audio = SpeechCpp.speak(handle, bytes("こんにちは、今日はいい天気ですね。😊"), bytes("preset"), bytes("w384-48k"), 1)
+        println("speech ${audio.size / 48000.0} s, GPU ${SpeechCpp.gpu()}")
+        assertTrue(audio.size in 48000..48000 * 8)
+        SpeechCpp.free(handle)
+    }
 }

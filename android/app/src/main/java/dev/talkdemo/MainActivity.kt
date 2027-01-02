@@ -76,6 +76,9 @@ class MainActivity : Activity() {
             showPlan()
         }
         voiceId = choices.getString("voice", KOYORI)!!
+        // Files of the voice model that earlier versions used (1.5 GB).
+        irodoriDir.listFiles()?.filter { f -> listOf(".onnx", "tokenizer.json", "forced_splits.json").any { it in f.name } }
+            ?.forEach { it.delete() }
         editor = EditorScreen(this, view(R.id.editorBody), presets, dir) {
             view<View>(R.id.editor).visibility = View.GONE
             view<View>(R.id.setup).visibility = View.VISIBLE
@@ -84,6 +87,10 @@ class MainActivity : Activity() {
         view<Button>(R.id.newVoice).setOnClickListener { askForPreset() }
         view<Button>(R.id.addFiles).setOnClickListener { pick(PICK_MORE) }
         view<Button>(R.id.deleteVoice).setOnClickListener { askToDelete() }
+        view<Button>(R.id.remeasure).setOnClickListener {
+            presets.find(voiceId)?.let { IrodoriTts(irodoriDir, presets, it).remeasure() }
+            text(R.id.voiceInfo).text = "  다음에 불러올 때 속도를 다시 잽니다."
+        }
         view<Button>(R.id.load).setOnClickListener { if (downloading == null) start() else downloading?.interrupt() }
         view<Button>(R.id.wipe).setOnClickListener {
             dir.deleteRecursively()
@@ -273,7 +280,7 @@ class MainActivity : Activity() {
         llmAsset()?.let {
             rows[if (it != Models.lfmCpu) "대답 생성 (NPU)" else "대답 생성 (CPU)"] = "${mb(it.size)}  ${state(it)}"
         }
-        rows["음성 합성 (CPU)"] = if (presets.find(voiceId) == null) "앱에 포함" else {
+        rows["음성 합성"] = if (presets.find(voiceId) == null) "앱에 포함" else {
             val total = Models.irodori.sumOf { it.size }
             val have = Models.irodori.sumOf { if (it.installed(irodoriDir)) it.size else it.partial(irodoriDir) }
             "${mb(total)}  ${if (have == total) "저장됨" else "${mb(total - have)} 남음"}"
@@ -293,7 +300,7 @@ class MainActivity : Activity() {
         for (id in listOf(R.id.llm, R.id.voices)) {
             view<RadioGroup>(id).let { g -> for (i in 0 until g.childCount) g.getChildAt(i).isEnabled = !on }
         }
-        for (id in listOf(R.id.wipe, R.id.newVoice, R.id.addFiles, R.id.deleteVoice)) view<Button>(id).isEnabled = !on
+        for (id in listOf(R.id.wipe, R.id.newVoice, R.id.addFiles, R.id.deleteVoice, R.id.remeasure)) view<Button>(id).isEnabled = !on
         view<LinearLayout>(R.id.files).let { list ->
             for (i in 0 until list.childCount) (list.getChildAt(i) as LinearLayout).getChildAt(1).isEnabled = !on
         }
@@ -368,7 +375,7 @@ class MainActivity : Activity() {
                 val npu = it != Models.lfmCpu
                 (if (npu) "대답 생성 (NPU)" else "대답 생성 (CPU)") to LiteRtLlm(this@MainActivity, File(dir, it.name), npu)
             },
-            "음성 합성 (CPU)" to (presets.find(voiceId)?.let { IrodoriTts(irodoriDir, presets, it) } ?: KoyoriTts(this@MainActivity)),
+            "음성 합성" to (presets.find(voiceId)?.let { IrodoriTts(irodoriDir, presets, it) } ?: KoyoriTts(this@MainActivity)),
         ).filterNotNull()
         try {
             for ((i, pair) in engines.withIndex()) {
@@ -397,6 +404,10 @@ class MainActivity : Activity() {
                 }
                 rows[name] = "준비됨 (${secs(clock() - began)})"
                 records += "$name 초기화 ${secs(clock() - began)}"
+                (engine as? IrodoriTts)?.let { voice ->
+                    voice.report?.let { records += "속도 측정: $it" }
+                    rows[name] = "준비됨 (${secs(clock() - began)}) · ${voice.backend.removePrefix("Irodori v5 ")}"
+                }
                 drawRows()
             }
             openTalk()

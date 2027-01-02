@@ -12,8 +12,6 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
 import dev.talkkit.*
-import dev.talkkit.irodori.RATE
-import dev.talkkit.irodori.resample
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread

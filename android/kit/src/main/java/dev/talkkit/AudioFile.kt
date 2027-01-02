@@ -4,8 +4,6 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import dev.talkkit.irodori.RATE
-import dev.talkkit.irodori.resample
 import java.io.File
 import java.nio.ByteOrder
 

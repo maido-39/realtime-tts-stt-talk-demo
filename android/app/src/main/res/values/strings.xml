@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="credits">STT SenseVoice (sherpa-onnx) · LLM Gemma 4 / LFM2.5 (LFM Open License v1.0) · 音声合成：Koyori-TTS Nano（Koyori）/ Irodori-TTS v4.1 (Aratako, MIT)\nKoyori: 생성 음성을 재사용 소재로 배포하거나, 생성 음성으로 학습한 모델로 이 목소리를 제공하면 안 됩니다.\n\n라이선스 · 이용 조건 — 목소리 프리셋(Irodori-TTS, MIT)은 본인 목소리나 허락받은 목소리만 쓸 수 있고, 사칭에 쓸 수 없습니다.\n모델은 처음 한 번 내려받고, 음성과 대화는 휴대폰 밖으로 나가지 않습니다.</string>
+    <string name="credits">STT SenseVoice (sherpa-onnx) · LLM Gemma 4 / LFM2.5 (LFM Open License v1.0) · 音声合成：Koyori-TTS Nano（Koyori）/ Irodori-TTS v5 (Aratako, MIT; 4단계 증류 DeNA, MIT; speech.cpp, ggml, MIT)\nKoyori: 생성 음성을 재사용 소재로 배포하거나, 생성 음성으로 학습한 모델로 이 목소리를 제공하면 안 됩니다.\n\n라이선스 · 이용 조건 — 목소리 프리셋(Irodori-TTS, MIT)은 본인 목소리나 허락받은 목소리만 쓸 수 있고, 사칭에 쓸 수 없습니다.\n모델은 처음 한 번 내려받고, 음성과 대화는 휴대폰 밖으로 나가지 않습니다.</string>
     <string name="prompt">あなたは日本語で話す親切な会話相手です。相手が韓国語で話しても、必ず日本語で答えてください。質問には正確に答えてください。音声で読み上げるので、記号や絵文字は使わず、一、二文で短く答えてください。</string>
 </resources>

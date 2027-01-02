@@ -33,6 +33,7 @@
             <LinearLayout android:id="@+id/presetActions" android:layout_width="match_parent" android:layout_height="wrap_content">
                 <Button android:id="@+id/addFiles" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="파일 더 넣기" />
                 <Button android:id="@+id/deleteVoice" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="프리셋 삭제" />
+                <Button android:id="@+id/remeasure" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="속도 다시 재기" />
             </LinearLayout>
             <Button android:id="@+id/newVoice" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="파일로 새 목소리 프리셋 만들기" />

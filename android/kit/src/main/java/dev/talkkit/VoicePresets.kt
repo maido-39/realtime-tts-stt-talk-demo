@@ -15,7 +15,7 @@ class VoicePresets(private val root: File) {
         /** The recordings, in the order they were added. */
         val files: List<File> get() = File(dir, "files").listFiles().orEmpty().sorted()
         /** The encoded voice, once analysed; removed when the files change. */
-        val voice: File get() = File(dir, "voice.bin")
+        val voice: File get() = File(dir, "v5.voice.gguf")
     }
 
     fun list(): List<Preset> = root.listFiles().orEmpty().filter { File(it, "name").exists() }.map(::Preset).sortedBy { it.name }
